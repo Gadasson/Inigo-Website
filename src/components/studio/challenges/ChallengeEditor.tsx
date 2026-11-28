@@ -51,6 +51,7 @@ import {
   markChallengeCoverRetry,
   moveChallengeStep,
   patchChallengeDraftVersion,
+  photoEditingBlocked,
   removeChallengeStep,
   shouldSaveChallengeSteps,
   silentChallengeStep,
@@ -100,6 +101,7 @@ function ChallengePracticeSummaryView({ form }: { form: ChallengeEditorForm }) {
 
   function practiceLabel(practice: ChallengePracticeSummary): string {
     if (practice.kind === 'gratitude') return t('activityGratitude');
+    if (practice.kind === 'photo') return t('activityPhoto');
     if (practice.kind === 'silent') {
       const name = practice.practiceType ? t(`practice.${practice.practiceType}`) : t('kindSilent');
       return practice.minutes == null ? name : `${name} ${minutePhrase(practice.minutes)}`;
@@ -142,7 +144,7 @@ function ChallengePracticeSummaryView({ form }: { form: ChallengeEditorForm }) {
 
 export default function ChallengeEditor(props: Props) {
   const { getIdToken } = useAuth();
-  const { gratitudeStepSupported } = useStudioAccess();
+  const { gratitudeStepSupported, photoStepSupported } = useStudioAccess();
   const router = useRouter();
   const t = useTranslations('challenges');
   const [form, setForm] = useState<ChallengeEditorForm>(emptyChallengeForm);
@@ -170,8 +172,11 @@ export default function ChallengeEditor(props: Props) {
 
   const status = detail?.draft?.status ?? (props.mode === 'create' ? 'draft' : null);
   const gratitudeBlocked = gratitudeEditingBlocked(form, gratitudeStepSupported);
+  const photoBlocked = photoEditingBlocked(form, photoStepSupported);
+  const stepKindSupport = { gratitude: gratitudeStepSupported, photo: photoStepSupported };
   const editable =
     !gratitudeBlocked &&
+    !photoBlocked &&
     (props.mode === 'create' || isChallengeDraftEditable(status) || (revising && canReviseApprovedChallenge(status)));
   const intentsDirty = challengeRecommendationIntentsDirty(form, baseline);
   const detailsDirty = challengeDetailsDirty(form, baseline);
@@ -186,6 +191,7 @@ export default function ChallengeEditor(props: Props) {
     coverUploading,
     coverFailed: coverUploadFailed,
     gratitudeBlocked,
+    photoBlocked,
   });
 
   const challengeId = props.mode === 'edit' ? props.challengeId : null;
@@ -295,7 +301,7 @@ export default function ChallengeEditor(props: Props) {
 
   async function uploadCover() {
     if (busyRef.current || !editable || !coverFile) return;
-    const stepsWrite = challengeStepsWrite(form, gratitudeStepSupported);
+    const stepsWrite = challengeStepsWrite(form, stepKindSupport);
     if (!stepsWrite.ok) return;
     const validation = validateChallengeForm(form);
     setIssue(validation);
@@ -352,7 +358,7 @@ export default function ChallengeEditor(props: Props) {
 
   async function save() {
     if (busyRef.current || !editable) return;
-    const stepsWrite = challengeStepsWrite(form, gratitudeStepSupported);
+    const stepsWrite = challengeStepsWrite(form, stepKindSupport);
     if (!stepsWrite.ok) return;
     if (props.mode === 'create' && coverFile) {
       await uploadCover();
@@ -509,6 +515,7 @@ export default function ChallengeEditor(props: Props) {
   function requestActivity(next: ChallengeActivity) {
     if (!editable || busy || next === challengeActivity(form)) return;
     if (next === 'gratitude' && !gratitudeStepSupported) return;
+    if (next === 'photo' && !photoStepSupported) return;
     if (challengeActivitySwitchNeedsConfirm({ form, baseline, persisted: props.mode === 'edit' })) {
       setPendingActivity(next);
       return;
@@ -561,7 +568,7 @@ export default function ChallengeEditor(props: Props) {
         <p className="studio-form__section-note">{t('newVersionNote')}</p>
       ) : null}
 
-      {canReviseApprovedChallenge(status) && !revising && !gratitudeBlocked ? (
+      {canReviseApprovedChallenge(status) && !revising && !gratitudeBlocked && !photoBlocked ? (
         <button type="button" className="studio-form__submit" disabled={busy} onClick={() => setRevising(true)}>
           {t('revise')}
         </button>
@@ -707,7 +714,7 @@ export default function ChallengeEditor(props: Props) {
         </div>
       ) : null}
 
-      {gratitudeStepSupported ? (
+      {gratitudeStepSupported || photoStepSupported ? (
       <fieldset className="studio-form__field studio-challenge-activity-field" disabled={!editable || busy}>
         <legend className="studio-form__legend">{t('activity')}</legend>
         <div className="studio-challenge-activity">
@@ -723,6 +730,7 @@ export default function ChallengeEditor(props: Props) {
             />
             {t('activityPractice')}
           </label>
+          {gratitudeStepSupported ? (
           <label className="studio-challenge-activity__option">
             <input
               id="challenge-activity-gratitude"
@@ -735,10 +743,28 @@ export default function ChallengeEditor(props: Props) {
             />
             {t('activityGratitude')}
           </label>
+          ) : null}
+          {photoStepSupported ? (
+          <label className="studio-challenge-activity__option">
+            <input
+              id="challenge-activity-photo"
+              type="radio"
+              name="challenge-activity"
+              value="photo"
+              checked={activity === 'photo'}
+              aria-describedby="challenge-activity-photo-lede"
+              onChange={() => requestActivity('photo')}
+            />
+            {t('activityPhoto')}
+          </label>
+          ) : null}
         </div>
       </fieldset>
       ) : null}
-      {gratitudeStepSupported || activity === 'gratitude' ? (
+      {gratitudeStepSupported ||
+      photoStepSupported ||
+      activity === 'gratitude' ||
+      activity === 'photo' ? (
         <>
       <p
         id="challenge-activity-practice-lede"
@@ -746,12 +772,22 @@ export default function ChallengeEditor(props: Props) {
       >
         {t('activityPracticeLede')}
       </p>
+      {gratitudeStepSupported || activity === 'gratitude' ? (
       <p
         id="challenge-activity-gratitude-lede"
         className={activity === 'gratitude' ? 'studio-form__field-lede' : 'visually-hidden'}
       >
         {t('gratitudeLede')}
       </p>
+      ) : null}
+      {photoStepSupported || activity === 'photo' ? (
+      <p
+        id="challenge-activity-photo-lede"
+        className={activity === 'photo' ? 'studio-form__field-lede' : 'visually-hidden'}
+      >
+        {t('photoLede')}
+      </p>
+      ) : null}
         </>
       ) : null}
 
@@ -1002,7 +1038,13 @@ export default function ChallengeEditor(props: Props) {
             type="button"
             className="creator-workspace__media-btn"
             disabled={busy || !submitPlan.send}
-            aria-describedby={gratitudeBlocked ? 'challenge-gratitude-unsupported' : undefined}
+            aria-describedby={
+              gratitudeBlocked
+                ? 'challenge-gratitude-unsupported'
+                : photoBlocked
+                  ? 'challenge-photo-unsupported'
+                  : undefined
+            }
             onClick={() => void submit()}
           >
             {t('submit')}
@@ -1011,6 +1053,11 @@ export default function ChallengeEditor(props: Props) {
         {gratitudeBlocked ? (
           <p id="challenge-gratitude-unsupported" className="studio-form__error" role="status">
             {t('gratitudeUnsupported')}
+          </p>
+        ) : null}
+        {photoBlocked ? (
+          <p id="challenge-photo-unsupported" className="studio-form__error" role="status">
+            {t('photoUnsupported')}
           </p>
         ) : null}
         {props.mode === 'edit' && !detail?.archived_at ? (

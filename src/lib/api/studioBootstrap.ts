@@ -158,19 +158,31 @@ export function isApprovedStudioCreator(
 
 /**
  * `challenge_capabilities.supported_step_kinds` on the bootstrap root.
- * Gratitude is available only when that value is an array of strings that
- * includes `gratitude`. A missing or malformed value does not grant it.
+ * A kind is available only when that value is an array of strings that
+ * includes it. A missing or malformed value does not grant it.
  * Silent and guided steps do not read this field. The exposure gate is not read.
  * Studio entry still depends on `studio_access`.
  */
+function supportedChallengeStepKinds(
+  bootstrap: StudioBootstrapResponse | null | undefined,
+): string[] | null {
+  const capabilities = bootstrap?.challenge_capabilities;
+  if (!isRecord(capabilities)) return null;
+  const kinds = capabilities.supported_step_kinds;
+  if (!Array.isArray(kinds) || kinds.some((kind) => typeof kind !== 'string')) return null;
+  return kinds;
+}
+
 export function serverSupportsGratitudeChallengeStep(
   bootstrap: StudioBootstrapResponse | null | undefined,
 ): boolean {
-  const capabilities = bootstrap?.challenge_capabilities;
-  if (!isRecord(capabilities)) return false;
-  const kinds = capabilities.supported_step_kinds;
-  if (!Array.isArray(kinds) || kinds.some((kind) => typeof kind !== 'string')) return false;
-  return kinds.includes('gratitude');
+  return supportedChallengeStepKinds(bootstrap)?.includes('gratitude') === true;
+}
+
+export function serverSupportsPhotoChallengeStep(
+  bootstrap: StudioBootstrapResponse | null | undefined,
+): boolean {
+  return supportedChallengeStepKinds(bootstrap)?.includes('photo') === true;
 }
 
 export function hasStudioCapability(

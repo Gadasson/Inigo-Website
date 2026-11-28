@@ -15,6 +15,7 @@ import {
   fetchStudioBootstrap,
   parseStudioAccess,
   serverSupportsGratitudeChallengeStep,
+  serverSupportsPhotoChallengeStep,
   type StudioCapabilities,
   type StudioPublishingLimits,
 } from '@/lib/api/studioBootstrap';
@@ -60,6 +61,7 @@ type StudioAccessContextValue = {
   capabilities: StudioCapabilities;
   publishingLimits: StudioPublishingLimits;
   gratitudeStepSupported: boolean;
+  photoStepSupported: boolean;
   refresh: () => void;
 };
 
@@ -136,6 +138,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
               generation,
               access: parseStudioAccess(bootstrap),
               gratitudeStepSupported: serverSupportsGratitudeChallengeStep(bootstrap),
+              photoStepSupported: serverSupportsPhotoChallengeStep(bootstrap),
             }),
           );
         } catch (error) {
@@ -228,10 +231,19 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
   const capabilities = enabled && session.access ? session.access.capabilities : emptyStudioCapabilities();
   const publishingLimits = session.access?.publishingLimits ?? EMPTY_LIMITS;
   const gratitudeStepSupported = enabled && session.gratitudeStepSupported === true;
+  const photoStepSupported = enabled && session.photoStepSupported === true;
 
   const value = useMemo(
-    () => ({ status, enabled, capabilities, publishingLimits, gratitudeStepSupported, refresh }),
-    [status, enabled, capabilities, publishingLimits, gratitudeStepSupported, refresh],
+    () => ({
+      status,
+      enabled,
+      capabilities,
+      publishingLimits,
+      gratitudeStepSupported,
+      photoStepSupported,
+      refresh,
+    }),
+    [status, enabled, capabilities, publishingLimits, gratitudeStepSupported, photoStepSupported, refresh],
   );
 
   return <StudioAccessContext.Provider value={value}>{children}</StudioAccessContext.Provider>;

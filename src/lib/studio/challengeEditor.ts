@@ -27,11 +27,11 @@ export type ChallengeRecommendationIntent = (typeof CHALLENGE_RECOMMENDATION_INT
 export type ChallengeSchedule = 'fixed_weeks' | 'ongoing';
 export type ChallengeVersionStatus = 'draft' | 'pending_review' | 'approved';
 
-export type ChallengeActivity = 'practice' | 'gratitude';
+export type ChallengeActivity = 'practice' | 'gratitude' | 'photo';
 
 export type ChallengeStepDraft = {
   id: string;
-  kind: 'silent' | 'guided' | 'gratitude';
+  kind: 'silent' | 'guided' | 'gratitude' | 'photo';
   practiceType: ChallengePracticeType | '';
   durationMinutes: string;
   guidedTemplateId: number | null;
@@ -62,7 +62,8 @@ export type ChallengeFormIssue =
   | 'practice_type'
   | 'duration_minutes'
   | 'guided_session'
-  | 'gratitude_steps';
+  | 'gratitude_steps'
+  | 'photo_steps';
 
 export type ChallengeDetailsBody = {
   title_en: string;
@@ -77,13 +78,15 @@ export type ChallengeDetailsBody = {
 
 /**
  * A gratitude step is only `{ kind: "gratitude" }`.
+ * A photo step is only `{ kind: "photo" }`.
  * Studio bootstrap capabilities do not say whether a server accepts that kind.
  * The exposure gate is not that signal, and a closed gate must not block a draft.
  */
 export type ChallengeStepBody =
   | { kind: 'silent'; practice_type: ChallengePracticeType; duration_minutes: number }
   | { kind: 'guided'; guided_template_id: number }
-  | { kind: 'gratitude' };
+  | { kind: 'gratitude' }
+  | { kind: 'photo' };
 
 /** A draft can be saved. Pending review cannot. An approved version stays read-only until save. */
 export function isChallengeDraftEditable(status: string | null | undefined): boolean {
@@ -187,9 +190,24 @@ export function gratitudeChallengeStep(id: string): ChallengeStepDraft {
   };
 }
 
-/** A gratitude challenge is exactly one gratitude step. Anything else stays a practice challenge. */
+export function photoChallengeStep(id: string): ChallengeStepDraft {
+  return {
+    id,
+    kind: 'photo',
+    practiceType: '',
+    durationMinutes: '',
+    guidedTemplateId: null,
+    guidedTitle: '',
+    guidedDurationSeconds: null,
+    guidedMediaKind: null,
+  };
+}
+
+/** A gratitude/photo challenge is exactly one step of that kind. Anything else stays a practice challenge. */
 export function challengeActivity(form: ChallengeEditorForm): ChallengeActivity {
-  return form.steps.length === 1 && form.steps[0]?.kind === 'gratitude' ? 'gratitude' : 'practice';
+  if (form.steps.length === 1 && form.steps[0]?.kind === 'gratitude') return 'gratitude';
+  if (form.steps.length === 1 && form.steps[0]?.kind === 'photo') return 'photo';
+  return 'practice';
 }
 
 /** Replace the steps for the other activity. Titles, days, and schedule stay. */
@@ -199,9 +217,15 @@ export function applyChallengeActivity(
 ): ChallengeEditorForm {
   if (challengeActivity(form) === activity) return form;
   const id = form.steps[0]?.id ?? 'step-1';
+  const step =
+    activity === 'gratitude'
+      ? gratitudeChallengeStep(id)
+      : activity === 'photo'
+        ? photoChallengeStep(id)
+        : silentChallengeStep(id);
   return {
     ...form,
-    steps: [activity === 'gratitude' ? gratitudeChallengeStep(id) : silentChallengeStep(id)],
+    steps: [step],
   };
 }
 
@@ -232,6 +256,10 @@ export function validateChallengeForm(form: ChallengeEditorForm): ChallengeFormI
   }
   if (form.steps.some((step) => step.kind === 'gratitude')) {
     if (form.steps.length !== 1 || form.steps[0]?.kind !== 'gratitude') return 'gratitude_steps';
+    return null;
+  }
+  if (form.steps.some((step) => step.kind === 'photo')) {
+    if (form.steps.length !== 1 || form.steps[0]?.kind !== 'photo') return 'photo_steps';
     return null;
   }
   for (const step of form.steps) {
@@ -288,17 +316,25 @@ export function withChallengeRecommendationIntents(
   };
 }
 
+export type ChallengeStepKindSupport = {
+  gratitude: boolean;
+  photo: boolean;
+};
+
 export type ChallengeStepsWrite =
   | { ok: true; steps: ChallengeStepBody[] }
-  | { ok: false; reason: 'gratitude_unsupported' };
+  | { ok: false; reason: 'gratitude_unsupported' | 'photo_unsupported' };
 
-/** A gratitude step is sent only when this bootstrap says the server accepts it. */
+/** A gratitude/photo step is sent only when bootstrap says the server accepts that kind. */
 export function challengeStepsWrite(
   form: ChallengeEditorForm,
-  gratitudeSupported: boolean,
+  support: ChallengeStepKindSupport,
 ): ChallengeStepsWrite {
-  if (form.steps.some((step) => step.kind === 'gratitude') && !gratitudeSupported) {
+  if (form.steps.some((step) => step.kind === 'gratitude') && !support.gratitude) {
     return { ok: false, reason: 'gratitude_unsupported' };
+  }
+  if (form.steps.some((step) => step.kind === 'photo') && !support.photo) {
+    return { ok: false, reason: 'photo_unsupported' };
   }
   return { ok: true, steps: buildChallengeStepsBody(form).steps };
 }
@@ -308,10 +344,16 @@ export function gratitudeEditingBlocked(form: ChallengeEditorForm, gratitudeSupp
   return form.steps.some((step) => step.kind === 'gratitude') && !gratitudeSupported;
 }
 
+/** An existing photo draft stays as it was loaded when the server cannot edit it. */
+export function photoEditingBlocked(form: ChallengeEditorForm, photoSupported: boolean): boolean {
+  return form.steps.some((step) => step.kind === 'photo') && !photoSupported;
+}
+
 export function buildChallengeStepsBody(form: ChallengeEditorForm): { steps: ChallengeStepBody[] } {
   return {
     steps: form.steps.map((step) => {
       if (step.kind === 'gratitude') return { kind: 'gratitude' };
+      if (step.kind === 'photo') return { kind: 'photo' };
       if (step.kind === 'silent') {
         return {
           kind: 'silent',
@@ -441,7 +483,8 @@ export function buildSessionOptionsPath(input: { q?: string; ownerKind?: Session
 export type ChallengePracticeSummary =
   | { kind: 'silent'; practiceType: ChallengePracticeType | ''; minutes: number | null }
   | { kind: 'guided'; title: string; seconds: number | null }
-  | { kind: 'gratitude' };
+  | { kind: 'gratitude' }
+  | { kind: 'photo' };
 
 export type ChallengeFormSummary = {
   practices: ChallengePracticeSummary[];
@@ -469,6 +512,7 @@ export function challengeFormSummary(form: ChallengeEditorForm): ChallengeFormSu
     weekCount,
     practices: form.steps.map((step) => {
       if (step.kind === 'gratitude') return { kind: 'gratitude' as const };
+      if (step.kind === 'photo') return { kind: 'photo' as const };
       if (step.kind === 'guided') {
         const seconds = step.guidedDurationSeconds;
         return {
@@ -498,7 +542,7 @@ export function challengeListTitle(
 }
 
 export type ChallengeServerStep = {
-  kind: 'silent' | 'guided' | 'gratitude' | string;
+  kind: 'silent' | 'guided' | 'gratitude' | 'photo' | string;
   practice_type: string | null;
   duration_minutes: number | null;
   guided_template_id: number | null;
@@ -556,7 +600,7 @@ export function canSubmitChallenge(input: {
 }
 
 /**
- * An unsupported gratitude draft does not submit.
+ * An unsupported gratitude or photo draft does not submit.
  * A supported draft uses the same readiness rules as before.
  */
 export function challengeSubmitPlan(input: {
@@ -567,8 +611,9 @@ export function challengeSubmitPlan(input: {
   coverUploading: boolean;
   coverFailed: boolean;
   gratitudeBlocked: boolean;
+  photoBlocked: boolean;
 }): { send: boolean } {
-  if (input.mode !== 'edit' || input.gratitudeBlocked) return { send: false };
+  if (input.mode !== 'edit' || input.gratitudeBlocked || input.photoBlocked) return { send: false };
   return { send: canSubmitChallenge(input) };
 }
 
@@ -687,6 +732,7 @@ export function challengeFormFromServer(input: {
     recommendationIntents: recommendation.intents,
     steps: input.steps.map((step, index) => {
       if (step.kind === 'gratitude') return gratitudeChallengeStep(`step-${index + 1}`);
+      if (step.kind === 'photo') return photoChallengeStep(`step-${index + 1}`);
       if (step.kind === 'guided') {
         return {
           ...guidedChallengeStep(`step-${index + 1}`),

@@ -10,6 +10,8 @@ export type StudioAccessSession = {
   access: ParsedStudioAccess | null;
   /** True only after a connected bootstrap lists `gratitude` in supported step kinds. */
   gratitudeStepSupported: boolean;
+  /** True only after a connected bootstrap lists `photo` in supported step kinds. */
+  photoStepSupported: boolean;
   message: string | null;
   refreshInFlight: boolean;
 };
@@ -25,6 +27,7 @@ export function createStudioAccessSession(): StudioAccessSession {
     phase: 'idle',
     access: null,
     gratitudeStepSupported: false,
+    photoStepSupported: false,
     message: null,
     refreshInFlight: false,
   };
@@ -37,6 +40,7 @@ export function signOutStudioAccess(state: StudioAccessSession, generation: numb
     phase: 'idle',
     access: null,
     gratitudeStepSupported: false,
+    photoStepSupported: false,
     message: null,
     refreshInFlight: false,
   };
@@ -54,6 +58,7 @@ export function beginStudioAccessRefresh(
     phase: clearForLoad ? 'loading' : state.phase,
     access: clearForLoad ? null : state.access,
     gratitudeStepSupported: clearForLoad ? false : state.gratitudeStepSupported,
+    photoStepSupported: clearForLoad ? false : state.photoStepSupported,
     message: clearForLoad ? null : state.message,
     refreshInFlight: true,
   };
@@ -73,6 +78,7 @@ export function applyStudioAccessSuccess(
     generation: number;
     access: ParsedStudioAccess;
     gratitudeStepSupported?: boolean;
+    photoStepSupported?: boolean;
   },
 ): StudioAccessSession {
   if (!isCurrentStudioAccessResult(state, result)) return state;
@@ -82,6 +88,7 @@ export function applyStudioAccessSuccess(
       phase: 'denied',
       access: null,
       gratitudeStepSupported: false,
+      photoStepSupported: false,
       message: STUDIO_ACCESS_DENIED_MESSAGE,
       refreshInFlight: false,
     };
@@ -91,6 +98,7 @@ export function applyStudioAccessSuccess(
     phase: 'connected',
     access: result.access,
     gratitudeStepSupported: result.gratitudeStepSupported === true,
+    photoStepSupported: result.photoStepSupported === true,
     message: null,
     refreshInFlight: false,
   };
@@ -126,6 +134,7 @@ export function applyStudioAccessFailure(
       phase: 'denied',
       access: null,
       gratitudeStepSupported: false,
+      photoStepSupported: false,
       message: result.message || STUDIO_ACCESS_DENIED_MESSAGE,
       refreshInFlight: false,
     };
@@ -137,6 +146,7 @@ export function applyStudioAccessFailure(
       phase: 'offline',
       access: null,
       gratitudeStepSupported: false,
+      photoStepSupported: false,
       message: result.message,
       refreshInFlight: false,
     };
@@ -147,6 +157,7 @@ export function applyStudioAccessFailure(
     phase: 'error',
     access: null,
     gratitudeStepSupported: false,
+    photoStepSupported: false,
     message: result.message,
     refreshInFlight: false,
   };

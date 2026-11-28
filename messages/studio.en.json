@@ -98,6 +98,9 @@
     "activityGratitude": "Gratitude writing",
     "gratitudeLede": "Writing gratitude in Inigo counts a day in the challenge. It does not need to be shared with the community.",
     "gratitudeUnsupported": "This server does not support editing a gratitude-writing challenge.",
+    "activityPhoto": "Add a photo",
+    "photoLede": "Adding a photo in Inigo counts a day in the challenge. Participants upload the photo in the app. The challenge cover image is separate from that daily photo.",
+    "photoUnsupported": "This server does not support editing an add-a-photo challenge.",
     "activitySwitchTitle": "Change the challenge type?",
     "activitySwitchBody": "The steps you already edited will be replaced. Without confirmation, they stay as they are.",
     "activitySwitchConfirm": "Change",
@@ -218,7 +221,8 @@
       "practice_type": "Each quiet step needs a practice type.",
       "duration_minutes": "Each quiet step needs a duration from 1 to 180 minutes.",
       "guided_session": "Each guided step needs a session chosen from the list.",
-      "gratitude_steps": "A gratitude-writing challenge is a single step, with no quiet practice or guided session."
+      "gratitude_steps": "A gratitude-writing challenge is a single step, with no quiet practice or guided session.",
+      "photo_steps": "An add-a-photo challenge is a single step, with no quiet practice or guided session."
     }
   },
   "recipes": {

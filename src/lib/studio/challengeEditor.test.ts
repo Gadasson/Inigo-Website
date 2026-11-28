@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { CHALLENGES_CAPABILITY, parseStudioAccess, serverSupportsGratitudeChallengeStep } from '@/lib/api/studioBootstrap';
+import {
+  CHALLENGES_CAPABILITY,
+  parseStudioAccess,
+  serverSupportsGratitudeChallengeStep,
+  serverSupportsPhotoChallengeStep,
+} from '@/lib/api/studioBootstrap';
 import { shouldLoadStudioArea, studioAreaManageHref, studioHomeView, resolveStudioHomeTab } from '@/lib/studio/studioAreas';
 import { challengePracticeTypeIconName } from '@/lib/studio/challengePracticeTypeIcon';
 import {
@@ -28,6 +33,8 @@ import {
   isChallengePendingReview,
   moveChallengeStep,
   parseChallengeRecommendationIntents,
+  photoChallengeStep,
+  photoEditingBlocked,
   removeChallengeStep,
   shouldSaveChallengeSteps,
   silentChallengeStep,
@@ -50,6 +57,11 @@ import {
   patchChallengeDraftVersion,
   takeChallengeCoverRetry,
 } from '@/lib/studio/challengeEditor';
+
+const noSoloKinds = { gratitude: false, photo: false };
+const gratitudeOnly = { gratitude: true, photo: false };
+const photoOnly = { gratitude: false, photo: true };
+const bothSoloKinds = { gratitude: true, photo: true };
 import { RECIPE_COVER_MAX_BYTES, validateRecipeCoverMeta } from '@/lib/studio/recipeEditor';
 
 describe('challenge permissions', () => {
@@ -906,7 +918,7 @@ describe('gratitude writing challenges', () => {
     const loaded = challengeFormFromServer({ draft, steps: [serverGratitudeStep(0, 0)] });
     const before = structuredClone(loaded);
     assert.equal(gratitudeEditingBlocked(loaded, false), true);
-    assert.deepEqual(challengeStepsWrite(loaded, false), { ok: false, reason: 'gratitude_unsupported' });
+    assert.deepEqual(challengeStepsWrite(loaded, noSoloKinds), { ok: false, reason: 'gratitude_unsupported' });
     assert.deepEqual(loaded, before);
     assert.equal(loaded.steps[0]?.kind, 'gratitude');
     assert.equal(loaded.titleHe, 'הודיה');
@@ -915,7 +927,7 @@ describe('gratitude writing challenges', () => {
     const dance = emptyChallengeForm();
     dance.titleHe = 'ריקוד';
     dance.steps = [{ ...silentChallengeStep('dance'), practiceType: 'dance', durationMinutes: '12' }];
-    assert.deepEqual(challengeStepsWrite(dance, false), {
+    assert.deepEqual(challengeStepsWrite(dance, noSoloKinds), {
       ok: true,
       steps: [{ kind: 'silent', practice_type: 'dance', duration_minutes: 12 }],
     });
@@ -938,14 +950,14 @@ describe('gratitude writing challenges', () => {
     }
 
     const loaded = challengeFormFromServer({ draft, steps: [serverGratitudeStep()] });
-    assert.equal(challengeStepsWrite(loaded, false).ok, false);
+    assert.equal(challengeStepsWrite(loaded, noSoloKinds).ok, false);
     assert.equal(loaded.steps[0]?.kind, 'gratitude');
     assert.equal(loaded.descriptionHe, 'הערה');
     assert.equal(loaded.daysPerWeek, 4);
     const practice = emptyChallengeForm();
     practice.titleHe = 'בוקר';
     assert.equal(validateChallengeForm(practice), null);
-    assert.equal(challengeStepsWrite(practice, false).ok, true);
+    assert.equal(challengeStepsWrite(practice, noSoloKinds).ok, true);
   });
 
   it('withholds gratitude when the supported list has no gratitude kind', () => {
@@ -958,7 +970,7 @@ describe('gratitude writing challenges', () => {
 
     const loaded = challengeFormFromServer({ draft, steps: [serverGratitudeStep()] });
     assert.equal(gratitudeEditingBlocked(loaded, false), true);
-    assert.deepEqual(challengeStepsWrite(loaded, false), { ok: false, reason: 'gratitude_unsupported' });
+    assert.deepEqual(challengeStepsWrite(loaded, noSoloKinds), { ok: false, reason: 'gratitude_unsupported' });
     assert.equal(loaded.steps[0]?.kind, 'gratitude');
     assert.equal(loaded.weekCount, '3');
 
@@ -968,7 +980,7 @@ describe('gratitude writing challenges', () => {
       { ...silentChallengeStep('breath'), practiceType: 'breathing', durationMinutes: '5' },
       { ...guidedChallengeStep('guided'), guidedTemplateId: 4 },
     ];
-    assert.deepEqual(challengeStepsWrite(practice, false), {
+    assert.deepEqual(challengeStepsWrite(practice, noSoloKinds), {
       ok: true,
       steps: [
         { kind: 'silent', practice_type: 'breathing', duration_minutes: 5 },
@@ -1010,6 +1022,7 @@ describe('gratitude writing challenges', () => {
       coverPending: false,
       coverUploading: false,
       coverFailed: false,
+      photoBlocked: false,
     };
     assert.equal(challengeSubmitPlan({ ...ready, gratitudeBlocked: true }).send, false);
     assert.equal(challengeSubmitPlan({ ...ready, gratitudeBlocked: false }).send, true);
@@ -1029,7 +1042,7 @@ describe('gratitude writing challenges', () => {
 
     const form = gratitudeForm();
     assert.equal(gratitudeEditingBlocked(form, true), false);
-    const write = challengeStepsWrite(form, true);
+    const write = challengeStepsWrite(form, gratitudeOnly);
     assert.deepEqual(write, { ok: true, steps: [{ kind: 'gratitude' }] });
     assert.equal(write.ok ? JSON.stringify(write.steps[0]) : '', '{"kind":"gratitude"}');
   });
@@ -1064,6 +1077,269 @@ describe('gratitude writing challenges', () => {
     assert.match(editor, /challengeStepsWrite/);
     assert.match(editor, /gratitudeUnsupported/);
     assert.match(editor, /CHALLENGE_PRACTICE_TYPES\.map/);
+  });
+});
+
+describe('photo challenges', () => {
+  const draft = {
+    title_en: 'Wake for sunrise',
+    title_he: 'לקום לזריחה',
+    description_en: 'Take a morning photo.',
+    description_he: 'צלמו תמונת בוקר.',
+    days_per_week: 5,
+    schedule: 'ongoing' as const,
+    week_count: null,
+  };
+
+  function photoForm() {
+    return applyChallengeActivity(
+      {
+        ...emptyChallengeForm(),
+        titleEn: 'Wake for sunrise',
+        titleHe: 'לקום לזריחה',
+        descriptionEn: 'Take a morning photo.',
+        descriptionHe: 'צלמו תמונת בוקר.',
+        daysPerWeek: 5,
+        schedule: 'ongoing',
+        weekCount: '',
+      },
+      'photo',
+    );
+  }
+
+  function serverPhotoStep(durationMinutes: number | null = null, durationSeconds: number | null = null) {
+    return {
+      kind: 'photo' as const,
+      practice_type: null,
+      duration_minutes: durationMinutes,
+      guided_template_id: null,
+      title: null,
+      duration_seconds: durationSeconds,
+    };
+  }
+
+  it('saves one photo step and keeps the existing day and schedule fields', () => {
+    const form = photoForm();
+    assert.equal(challengeActivity(form), 'photo');
+    assert.equal(form.daysPerWeek, 5);
+    assert.equal(form.schedule, 'ongoing');
+    assert.equal(form.weekCount, '');
+    assert.equal(validateChallengeForm(form), null);
+    assert.deepEqual(buildChallengeDetailsBody(form), {
+      title_en: 'Wake for sunrise',
+      title_he: 'לקום לזריחה',
+      description_en: 'Take a morning photo.',
+      description_he: 'צלמו תמונת בוקר.',
+      days_per_week: 5,
+      schedule: 'ongoing',
+      week_count: null,
+    });
+    assert.deepEqual(buildChallengeStepsBody(form).steps, [{ kind: 'photo' }]);
+    assert.deepEqual(Object.keys(buildChallengeStepsBody(form).steps[0] ?? {}), ['kind']);
+    assert.deepEqual(challengeFormSummary(form).practices, [{ kind: 'photo' }]);
+  });
+
+  it('does not send practice fields or a duration, even if those inputs were filled locally', () => {
+    const form = photoForm();
+    form.steps[0] = {
+      ...form.steps[0],
+      practiceType: 'breathing',
+      durationMinutes: '10',
+      guidedTemplateId: 3,
+      guidedDurationSeconds: 60,
+    };
+    assert.equal(validateChallengeForm(form), null);
+    assert.equal(JSON.stringify(buildChallengeStepsBody(form).steps[0]), '{"kind":"photo"}');
+    assert.deepEqual(challengeFormSummary(form).practices, [{ kind: 'photo' }]);
+    assert.equal('minutes' in (challengeFormSummary(form).practices[0] ?? {}), false);
+  });
+
+  it('creates, reloads, edits, and saves a photo challenge without turning it into a practice', () => {
+    const created = photoForm();
+    const loaded = challengeFormFromServer({
+      draft,
+      steps: [serverPhotoStep(0, 0)],
+    });
+    assert.equal(challengeActivity(loaded), 'photo');
+    assert.equal(loaded.steps[0]?.kind, 'photo');
+    assert.equal(loaded.steps[0]?.durationMinutes, '');
+    assert.equal(loaded.steps[0]?.practiceType, '');
+    assert.equal(loaded.steps[0]?.guidedTemplateId, null);
+    assert.equal(loaded.daysPerWeek, 5);
+    assert.equal(loaded.titleHe, 'לקום לזריחה');
+    assert.equal(validateChallengeForm(loaded), null);
+    assert.deepEqual(buildChallengeStepsBody(loaded).steps, buildChallengeStepsBody(created).steps);
+
+    const edited = { ...loaded, titleHe: 'לקום לזריחה מחר', daysPerWeek: 3, weekCount: '4', schedule: 'fixed_weeks' as const };
+    assert.equal(challengeStepsDirty(edited, loaded), false);
+    assert.equal(validateChallengeForm(edited), null);
+    assert.deepEqual(buildChallengeStepsBody(edited).steps, [{ kind: 'photo' }]);
+
+    const reloaded = challengeFormFromServer({
+      draft: {
+        ...draft,
+        title_he: 'לקום לזריחה מחר',
+        days_per_week: 3,
+        schedule: 'fixed_weeks',
+        week_count: 4,
+      },
+      steps: [serverPhotoStep()],
+    });
+    assert.equal(reloaded.titleHe, 'לקום לזריחה מחר');
+    assert.equal(reloaded.daysPerWeek, 3);
+    assert.equal(reloaded.weekCount, '4');
+    assert.equal(challengeActivity(reloaded), 'photo');
+    assert.notEqual(reloaded.steps[0]?.kind, 'silent');
+    assert.notEqual(reloaded.steps[0]?.practiceType, 'meditation');
+    assert.deepEqual(buildChallengeStepsBody(reloaded).steps, [{ kind: 'photo' }]);
+  });
+
+  it('rejects a photo step mixed with silent, guided, or gratitude steps', () => {
+    const withSilent = photoForm();
+    withSilent.steps = [
+      photoChallengeStep('photo'),
+      { ...silentChallengeStep('breath'), practiceType: 'breathing', durationMinutes: '5' },
+    ];
+    assert.equal(validateChallengeForm(withSilent), 'photo_steps');
+
+    const withGuided = photoForm();
+    withGuided.steps = [
+      photoChallengeStep('photo'),
+      { ...guidedChallengeStep('guided'), guidedTemplateId: 4 },
+    ];
+    assert.equal(validateChallengeForm(withGuided), 'photo_steps');
+
+    const withGratitude = photoForm();
+    withGratitude.steps = [photoChallengeStep('photo'), gratitudeChallengeStep('thanks')];
+    assert.equal(validateChallengeForm(withGratitude), 'gratitude_steps');
+
+    const two = photoForm();
+    two.steps = [photoChallengeStep('a'), photoChallengeStep('b')];
+    assert.equal(validateChallengeForm(two), 'photo_steps');
+  });
+
+  it('asks before replacing edited or saved steps when switching to photo', () => {
+    const untouched = emptyChallengeForm();
+    untouched.titleHe = 'לקום לזריחה';
+    assert.equal(
+      challengeActivitySwitchNeedsConfirm({ form: untouched, baseline: emptyChallengeForm(), persisted: false }),
+      false,
+    );
+    const toPhoto = applyChallengeActivity(untouched, 'photo');
+    assert.equal(toPhoto.titleHe, 'לקום לזריחה');
+    assert.equal(toPhoto.daysPerWeek, untouched.daysPerWeek);
+    assert.deepEqual(buildChallengeStepsBody(toPhoto).steps, [{ kind: 'photo' }]);
+    assert.equal(
+      challengeActivitySwitchNeedsConfirm({ form: toPhoto, baseline: untouched, persisted: false }),
+      true,
+    );
+
+    const fromGratitude = applyChallengeActivity(photoForm(), 'gratitude');
+    assert.deepEqual(buildChallengeStepsBody(fromGratitude).steps, [{ kind: 'gratitude' }]);
+    const backToPhoto = applyChallengeActivity(fromGratitude, 'photo');
+    assert.deepEqual(buildChallengeStepsBody(backToPhoto).steps, [{ kind: 'photo' }]);
+  });
+
+  it('withholds photo when the step-kind field is missing, and still saves a practice', () => {
+    const bootstrap = {
+      studio_access: { enabled: true, capabilities: { guided_sessions: true, challenges: true, recipes: false } },
+    };
+    assert.equal(serverSupportsPhotoChallengeStep(bootstrap), false);
+    assert.equal(parseStudioAccess(bootstrap).capabilities.challenges, true);
+
+    const loaded = challengeFormFromServer({ draft, steps: [serverPhotoStep(0, 0)] });
+    const before = structuredClone(loaded);
+    assert.equal(photoEditingBlocked(loaded, false), true);
+    assert.deepEqual(challengeStepsWrite(loaded, noSoloKinds), { ok: false, reason: 'photo_unsupported' });
+    assert.deepEqual(loaded, before);
+    assert.equal(loaded.steps[0]?.kind, 'photo');
+    assert.equal(loaded.titleHe, 'לקום לזריחה');
+    assert.equal(challengeActivity(loaded), 'photo');
+
+    const dance = emptyChallengeForm();
+    dance.titleHe = 'ריקוד';
+    dance.steps = [{ ...silentChallengeStep('dance'), practiceType: 'dance', durationMinutes: '12' }];
+    assert.deepEqual(challengeStepsWrite(dance, noSoloKinds), {
+      ok: true,
+      steps: [{ kind: 'silent', practice_type: 'dance', duration_minutes: 12 }],
+    });
+  });
+
+  it('withholds photo when the supported list has no photo kind', () => {
+    const bootstrap = {
+      studio_access: { enabled: true, capabilities: { challenges: true } },
+      challenge_capabilities: { supported_step_kinds: ['silent', 'guided', 'gratitude'] },
+    };
+    assert.equal(serverSupportsPhotoChallengeStep(bootstrap), false);
+    assert.equal(serverSupportsGratitudeChallengeStep(bootstrap), true);
+
+    const loaded = challengeFormFromServer({ draft, steps: [serverPhotoStep()] });
+    assert.equal(photoEditingBlocked(loaded, false), true);
+    assert.deepEqual(challengeStepsWrite(loaded, gratitudeOnly), { ok: false, reason: 'photo_unsupported' });
+    assert.equal(loaded.steps[0]?.kind, 'photo');
+  });
+
+  it('allows a photo draft when the server lists photo, even if the exposure gate is closed', () => {
+    const bootstrap = {
+      studio_access: { enabled: true, capabilities: { guided_sessions: false, challenges: true } },
+      challenge_capabilities: { supported_step_kinds: ['silent', 'guided', 'gratitude', 'photo'] },
+      remote_config: {
+        feature_gates: {
+          photo_challenge_enabled: { enabled: false, required_tier: 'free', paywall_mode: 'none' },
+        },
+      },
+    };
+    assert.equal(serverSupportsPhotoChallengeStep(bootstrap), true);
+    const access = parseStudioAccess(bootstrap);
+    assert.equal(access.enabled, true);
+    assert.equal(access.capabilities.challenges, true);
+    assert.equal(Object.hasOwn(access.capabilities, 'photo'), false);
+
+    const ready = {
+      mode: 'edit' as const,
+      status: 'draft',
+      dirty: false,
+      coverPending: false,
+      coverUploading: false,
+      coverFailed: false,
+      gratitudeBlocked: false,
+    };
+    assert.equal(challengeSubmitPlan({ ...ready, photoBlocked: true }).send, false);
+    assert.equal(challengeSubmitPlan({ ...ready, photoBlocked: false }).send, true);
+    assert.equal(challengeSubmitPlan({ ...ready, dirty: true, photoBlocked: false }).send, false);
+
+    const editorSource = readFileSync('src/components/studio/challenges/ChallengeEditor.tsx', 'utf8');
+    assert.match(editorSource, /id="challenge-activity-photo"/);
+    assert.match(editorSource, /id="challenge-photo-unsupported"/);
+    assert.match(editorSource, /photoStepSupported/);
+    assert.match(editorSource, /\{activity === 'practice' \? \(/);
+    assert.match(editorSource, /requestActivity\('photo'\)/);
+
+    const form = photoForm();
+    assert.equal(photoEditingBlocked(form, true), false);
+    const write = challengeStepsWrite(form, bothSoloKinds);
+    assert.deepEqual(write, { ok: true, steps: [{ kind: 'photo' }] });
+    assert.equal(write.ok ? JSON.stringify(write.steps[0]) : '', '{"kind":"photo"}');
+    assert.deepEqual(challengeStepsWrite(form, photoOnly), { ok: true, steps: [{ kind: 'photo' }] });
+  });
+
+  it('names add-a-photo in Hebrew and English', () => {
+    const he = JSON.parse(readFileSync('messages/studio.he.json', 'utf8')) as {
+      challenges: Record<string, string> & { issue: Record<string, string> };
+    };
+    const en = JSON.parse(readFileSync('messages/studio.en.json', 'utf8')) as {
+      challenges: Record<string, string> & { issue: Record<string, string> };
+    };
+    assert.equal(he.challenges.activityPhoto, 'הוספת תמונה');
+    assert.equal(en.challenges.activityPhoto, 'Add a photo');
+    assert.match(he.challenges.photoLede, /הוספת תמונה באיניגו/);
+    assert.match(en.challenges.photoLede, /Adding a photo in Inigo/);
+    assert.match(he.challenges.photoLede, /האפליקציה/);
+    assert.match(en.challenges.photoLede, /Participants upload the photo in the app/);
+    assert.equal(he.challenges.issue.photo_steps.length > 0, true);
+    assert.equal(en.challenges.issue.photo_steps.length > 0, true);
+    assert.equal(he.challenges.photoUnsupported, 'השרת אינו תומך בעריכת אתגר הוספת תמונה.');
+    assert.equal(en.challenges.photoUnsupported, 'This server does not support editing an add-a-photo challenge.');
   });
 });
 
