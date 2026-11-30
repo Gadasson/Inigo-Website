@@ -70,6 +70,7 @@ const nextConfig: NextConfig = {
       { source: "/spot/:id", destination: "https://api2.inigo.now/api/share/spot/:id/" },
       { source: "/m/:id", destination: "https://api2.inigo.now/api/share/m/:id/" },
       { source: "/i/:code", destination: "https://api2.inigo.now/api/share/i/:code/" },
+      { source: "/personal-sequence/:id", destination: "https://api2.inigo.now/api/share/personal-sequence/:id/" },
       // Defensive catch-all: if anything redirects to /api/share/..., proxy it to backend
       { source: "/api/share/:path*", destination: "https://api2.inigo.now/api/share/:path*" }
     ];

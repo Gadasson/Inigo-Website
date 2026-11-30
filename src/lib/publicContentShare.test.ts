@@ -407,23 +407,24 @@ describe('share page copy', () => {
 });
 
 describe('locale bypass and association files', () => {
-  it('keeps existing share paths and adds recipe and challenge', () => {
+  it('keeps existing share paths and adds recipe, challenge, and personal-sequence', () => {
     for (const path of ['/e/78', '/s/1', '/event/2', '/spot/3', '/m/4', '/moment/4', '/i/code', '/guided-session/abc', '/guided-sessions/abc']) {
       assert.equal(shouldBypassLocale(path), true, path);
     }
     assert.equal(shouldBypassLocale('/recipe/42'), true);
     assert.equal(shouldBypassLocale('/challenge/7'), true);
+    assert.equal(shouldBypassLocale('/personal-sequence/5'), true);
     assert.equal(shouldBypassLocale('/about'), false);
     assert.equal(shouldBypassLocale('/studio/recipes'), true);
   });
 
-  it('adds recipe and challenge to the website AASA without changing the app id or older paths', () => {
+  it('adds recipe, challenge, and personal-sequence to the website AASA without changing the app id or older paths', () => {
     const wellKnown = JSON.parse(readFileSync('public/.well-known/apple-app-site-association', 'utf8'));
     const legacy = JSON.parse(readFileSync('public/apple-app-site-association', 'utf8'));
     assert.deepEqual(wellKnown, legacy);
     const detail = wellKnown.applinks.details[0];
     assert.deepEqual(detail.appIDs, ['5D7CFYURW8.now.inigo.app']);
-    for (const path of [...EXISTING_AASA_PATHS, '/recipe/*', '/challenge/*']) {
+    for (const path of [...EXISTING_AASA_PATHS, '/recipe/*', '/challenge/*', '/personal-sequence/*']) {
       assert.equal(detail.paths.includes(path), true, path);
     }
   });

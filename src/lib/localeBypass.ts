@@ -18,6 +18,7 @@ export const LOCALE_BYPASS_PREFIXES = [
   '/static/share/',
   '/recipe/',
   '/challenge/',
+  '/personal-sequence/',
 ] as const;
 
 export function shouldBypassLocale(pathname: string): boolean {

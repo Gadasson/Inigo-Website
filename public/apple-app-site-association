@@ -17,7 +17,8 @@
           "/moment/*",
           "/i/*",
           "/recipe/*",
-          "/challenge/*"
+          "/challenge/*",
+          "/personal-sequence/*"
         ]
       }
     ]
