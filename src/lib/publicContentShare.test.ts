@@ -57,11 +57,11 @@ describe('public content ids and open targets', () => {
     assert.equal(resolvePublicContentOpenUrl(SITE, 'challenge', '../studio'), 'https://inigo.now/en');
   });
 
-  it('keeps the existing https universal link on iOS and the shared Android intent on Android', () => {
+  it('opens the inigo:// recipe / challenge path on iOS and the shared Android intent on Android', () => {
     const recipe = 'https://inigo.now/recipe/42';
     const challenge = 'https://inigo.now/challenge/7';
-    assert.equal(resolveOpenInAppHref(recipe, IOS_UA), recipe);
-    assert.equal(resolveOpenInAppHref(challenge, IOS_UA), challenge);
+    assert.equal(resolveOpenInAppHref(recipe, IOS_UA), 'inigo://recipe/42');
+    assert.equal(resolveOpenInAppHref(challenge, IOS_UA), 'inigo://challenge/7');
     const intent = resolveOpenInAppHref(recipe, ANDROID_UA);
     assert.match(intent, /^intent:\/\/inigo\.now\/recipe\/42#Intent;/);
     assert.match(intent, new RegExp(`package=${ANDROID_APP_PACKAGE}`));

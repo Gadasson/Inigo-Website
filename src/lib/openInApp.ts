@@ -48,15 +48,33 @@ export function buildInigoCustomSchemeUrl(pathOrHttpsUrl: string): string {
 /**
  * Href for share-landing “Open in Inigo”.
  * Android → Intent URL (opens app from Chrome after an https land).
- * iOS / other → https Universal Link / canonical URL.
+ * iOS → inigo:// custom scheme. iOS never hands a same-domain https tap to the
+ *   app (the share page is already on inigo.now), and in-app browsers such as
+ *   Instagram do not honor Universal Links at all.
+ * Other → https canonical URL.
  */
 export function resolveOpenInAppHref(
   httpsUrl: string,
   userAgent: string | null | undefined,
   androidFallbackUrl: string = PLAY_STORE_URL,
 ): string {
-  if (detectAppDownloadPlatform(userAgent) === 'android') {
+  const platform = detectAppDownloadPlatform(userAgent);
+  if (platform === 'android') {
     return buildAndroidAppLinkIntentUrl(httpsUrl, androidFallbackUrl);
   }
+  if (platform === 'ios') {
+    return buildInigoCustomSchemeUrl(httpsUrl);
+  }
   return httpsUrl;
+}
+
+export type InAppBrowser = 'instagram' | 'facebook' | 'other';
+
+/** Social-app embedded browsers that may block handing a link to another app. */
+export function detectInAppBrowser(userAgent: string | null | undefined): InAppBrowser | null {
+  if (!userAgent) return null;
+  if (/\bInstagram\b/i.test(userAgent)) return 'instagram';
+  if (/\bFBAN\/|\bFBAV\/|\bFB_IAB\//.test(userAgent)) return 'facebook';
+  if (/\bLine\/|\bTikTok\b|musical_ly|\bSnapchat\b|\bLinkedInApp\b|\bTwitter\b/i.test(userAgent)) return 'other';
+  return null;
 }
