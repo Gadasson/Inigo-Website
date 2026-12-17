@@ -30,6 +30,7 @@ function access(patch: {
 
 function granted(
   capabilities: Partial<ParsedStudioAccess['capabilities']>,
+  dailyDiscovery: Partial<ParsedStudioAccess['dailyDiscovery']> = {},
 ): ParsedStudioAccess {
   return {
     contract: 'capabilities',
@@ -43,6 +44,11 @@ function granted(
     publishingLimits: {
       creator_publish_cooldown_hours: null,
       creator_max_live_guided_sessions: null,
+    },
+    dailyDiscovery: {
+      can_edit: false,
+      can_publish: false,
+      ...dailyDiscovery,
     },
   };
 }

@@ -6,10 +6,16 @@ import { useTranslations } from 'next-intl';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import { GUIDED_SESSIONS_CAPABILITY, type StudioCapabilityId } from '@/lib/api/studioBootstrap';
-import { studioHomeView, resolveStudioHomeTab, type StudioHomeTab } from '@/lib/studio/studioAreas';
+import {
+  DAILY_DISCOVERY_HREF,
+  studioHomeView,
+  resolveStudioHomeTab,
+  type StudioHomeTab,
+} from '@/lib/studio/studioAreas';
 import MyGuidedSessions from './MyGuidedSessions';
 import MyChallenges from './challenges/MyChallenges';
 import MyRecipes from './recipes/MyRecipes';
+import DailyDiscoveryBoard from './daily-discovery/DailyDiscoveryBoard';
 
 type IconProps = { className?: string };
 
@@ -28,6 +34,16 @@ function GuidedSessionIcon({ className }: IconProps) {
   );
 }
 
+function DailyDiscoveryIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect x="4.5" y="5" width="15" height="14" rx="2.5" stroke="currentColor" strokeWidth="1.75" />
+      <path d="M8 3.5v3M16 3.5v3M4.5 9.5h15" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+      <circle cx="12" cy="14" r="1.75" fill="currentColor" />
+    </svg>
+  );
+}
+
 const AREA_ICONS: Partial<Record<StudioCapabilityId, ComponentType<IconProps>>> = {
   [GUIDED_SESSIONS_CAPABILITY]: GuidedSessionIcon,
 };
@@ -37,12 +53,17 @@ export default function CreatorHome() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const t = useTranslations();
-  const { enabled, capabilities } = useStudioAccess();
-  const home = studioHomeView({ enabled, capabilities });
-  const visibleTab: StudioHomeTab = resolveStudioHomeTab(searchParams.get('tab'), { enabled, capabilities });
+  const { enabled, capabilities, dailyDiscovery } = useStudioAccess();
+  const home = studioHomeView({ enabled, capabilities, dailyDiscovery });
+  const visibleTab: StudioHomeTab = resolveStudioHomeTab(searchParams.get('tab'), {
+    enabled,
+    capabilities,
+    dailyDiscovery,
+  });
   const sessionsTabVisible = home.showSessionList;
   const challengesTabVisible = home.showChallengeList;
   const recipesTabVisible = home.showRecipeList;
+  const dailyDiscoveryTabVisible = home.showDailyDiscovery;
 
   const setActiveTab = (tab: StudioHomeTab) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -83,6 +104,11 @@ export default function CreatorHome() {
             <>
               <h1 className="studio-workspace__title">{t('home.recipesTitle')}</h1>
               <p className="studio-workspace__lede">{t('home.recipesLede')}</p>
+            </>
+          ) : visibleTab === 'daily-discovery' ? (
+            <>
+              <h1 className="studio-workspace__title">{t('home.dailyDiscoveryTitle')}</h1>
+              <p className="studio-workspace__lede">{t('home.dailyDiscoveryLede')}</p>
             </>
           ) : (
             <>
@@ -140,6 +166,18 @@ export default function CreatorHome() {
                 {t('home.tabRecipes')}
               </button>
             ) : null}
+            {dailyDiscoveryTabVisible ? (
+              <button
+                type="button"
+                className={`studio-workspace__tab${
+                  visibleTab === 'daily-discovery' ? ' studio-workspace__tab--active' : ''
+                }`}
+                aria-current={visibleTab === 'daily-discovery' ? 'page' : undefined}
+                onClick={() => setActiveTab('daily-discovery')}
+              >
+                {t('home.tabDailyDiscovery')}
+              </button>
+            ) : null}
           </nav>
         )}
 
@@ -177,14 +215,39 @@ export default function CreatorHome() {
                   </li>
                 );
               })}
+              {home.showDailyDiscovery ? (
+                <li key="daily-discovery">
+                  <Link href={DAILY_DISCOVERY_HREF} className="studio-card-link">
+                    <article className="studio-card studio-card--active">
+                      <div className="studio-card__icon-wrap" aria-hidden>
+                        <DailyDiscoveryIcon className="studio-card__icon" />
+                      </div>
+                      <div className="studio-card__body">
+                        <div className="studio-card__heading-row">
+                          <h3 className="studio-card__title">{t('create.dailyDiscoveryTitle')}</h3>
+                        </div>
+                        <p className="studio-card__desc">{t('create.dailyDiscoveryDesc')}</p>
+                        <span className="studio-card__cta">
+                          {t('create.dailyDiscoveryAction')}
+                          <span className="studio-card__cta-arrow" aria-hidden>
+                            →
+                          </span>
+                        </span>
+                      </div>
+                    </article>
+                  </Link>
+                </li>
+              ) : null}
             </ul>
           </section>
         ) : visibleTab === 'sessions' ? (
           <MyGuidedSessions active />
         ) : visibleTab === 'challenges' ? (
           <MyChallenges active embedded />
-        ) : (
+        ) : visibleTab === 'recipes' ? (
           <MyRecipes active embedded />
+        ) : (
+          <DailyDiscoveryBoard embedded />
         )}
       </div>
     </main>

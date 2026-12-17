@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  EMPTY_DAILY_DISCOVERY_ACCESS,
+  hasDailyDiscoveryStudioAccess,
+  parseStudioAccess,
+} from '@/lib/api/studioBootstrap';
+import {
+  buildSaveDraftBody,
+  dayStatusFlags,
+  formStateFromVersion,
+  problemsForOptionField,
+  secondsFromMinutes,
+} from '@/lib/studio/dailyDiscoveryEditor';
+import { studioHomeView } from '@/lib/studio/studioAreas';
+
+describe('daily discovery bootstrap access', () => {
+  it('reads can_edit and can_publish from studio_access.daily_discovery', () => {
+    const parsed = parseStudioAccess({
+      studio_access: {
+        enabled: true,
+        capabilities: { guided_sessions: false, challenges: false, recipes: false },
+        daily_discovery: { can_edit: true, can_publish: false },
+      },
+    });
+    assert.equal(parsed.enabled, true);
+    assert.equal(parsed.dailyDiscovery.can_edit, true);
+    assert.equal(parsed.dailyDiscovery.can_publish, false);
+    assert.equal(hasDailyDiscoveryStudioAccess(parsed), true);
+    assert.equal(studioHomeView(parsed).showDailyDiscovery, true);
+    assert.equal(studioHomeView(parsed).showNeutralEmpty, false);
+  });
+
+  it('lets publish-only accounts enter the area', () => {
+    const parsed = parseStudioAccess({
+      studio_access: {
+        enabled: true,
+        capabilities: {},
+        daily_discovery: { can_edit: false, can_publish: true },
+      },
+    });
+    assert.equal(hasDailyDiscoveryStudioAccess(parsed), true);
+    assert.equal(parsed.dailyDiscovery.can_edit, false);
+    assert.equal(parsed.dailyDiscovery.can_publish, true);
+  });
+
+  it('denies the area when both DD perms are false', () => {
+    const parsed = parseStudioAccess({
+      studio_access: {
+        enabled: true,
+        capabilities: { guided_sessions: true },
+        daily_discovery: { can_edit: false, can_publish: false },
+      },
+    });
+    assert.equal(hasDailyDiscoveryStudioAccess(parsed), false);
+    assert.deepEqual(parsed.dailyDiscovery, EMPTY_DAILY_DISCOVERY_ACCESS);
+    assert.equal(studioHomeView(parsed).showDailyDiscovery, false);
+  });
+
+  it('treats missing daily_discovery as closed', () => {
+    const parsed = parseStudioAccess({
+      studio_access: {
+        enabled: true,
+        capabilities: { recipes: true },
+      },
+    });
+    assert.equal(parsed.dailyDiscovery.can_edit, false);
+    assert.equal(parsed.dailyDiscovery.can_publish, false);
+    assert.equal(hasDailyDiscoveryStudioAccess(parsed), false);
+  });
+});
+
+describe('daily discovery draft helpers', () => {
+  it('builds a partial save payload with empty targets', () => {
+    const form = formStateFromVersion({
+      version_id: 1,
+      version_number: 1,
+      status: 'draft',
+      is_live: false,
+      language: 'he',
+      discovery_id: 'dsc_1',
+      discovery_pk: 1,
+      discovery_label: 'label',
+      title: '',
+      message: 'hello',
+      question: '?',
+      draft_revision: 2,
+      options: [
+        {
+          option_id: 'dpt_1',
+          position: 1,
+          label: 'A',
+          description: '',
+          target_hint: '',
+          target: { kind: '' },
+          fallback: null,
+          target_problems: ['target_missing'],
+          fallback_problems: [],
+        },
+        {
+          option_id: 'dpt_2',
+          position: 2,
+          label: 'B',
+          description: '',
+          target_hint: '',
+          target: {
+            kind: 'timer',
+            practice_type: 'meditation',
+            duration_seconds: 180,
+          },
+          fallback: null,
+          target_problems: [],
+          fallback_problems: [],
+        },
+      ],
+    });
+    const body = buildSaveDraftBody(form, 2);
+    assert.equal(body.message, 'hello');
+    assert.equal(body.expected_revision, 2);
+    assert.equal(body.options?.[0]?.target?.kind, '');
+    assert.equal(body.options?.[1]?.target?.kind, 'timer');
+    assert.equal(body.options?.[1]?.target?.duration_seconds, 180);
+  });
+
+  it('maps validation problems to option position and field', () => {
+    const problems = problemsForOptionField(
+      [
+        { scope: 'option', position: 2, field: 'target', code: 'target_missing' },
+        { scope: 'option', position: 1, field: 'label', code: 'label_missing' },
+      ],
+      2,
+      'target',
+    );
+    assert.equal(problems.length, 1);
+    assert.equal(problems[0]?.code, 'target_missing');
+  });
+
+  it('flags calendar day states from server fields', () => {
+    assert.deepEqual(
+      dayStatusFlags({
+        has_calendar_entry: true,
+        draft_version: { id: 1 },
+        published_version: { id: 2 },
+        missing_targets: true,
+      }),
+      { hasDraft: true, hasPublished: true, missingTargets: true, empty: false },
+    );
+    assert.equal(secondsFromMinutes(3), 180);
+  });
+});

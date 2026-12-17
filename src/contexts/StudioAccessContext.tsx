@@ -11,11 +11,13 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  emptyDailyDiscoveryAccess,
   emptyStudioCapabilities,
   fetchStudioBootstrap,
   parseStudioAccess,
   serverSupportsGratitudeChallengeStep,
   serverSupportsPhotoChallengeStep,
+  type DailyDiscoveryStudioAccess,
   type StudioCapabilities,
   type StudioPublishingLimits,
 } from '@/lib/api/studioBootstrap';
@@ -60,6 +62,7 @@ type StudioAccessContextValue = {
   enabled: boolean;
   capabilities: StudioCapabilities;
   publishingLimits: StudioPublishingLimits;
+  dailyDiscovery: DailyDiscoveryStudioAccess;
   gratitudeStepSupported: boolean;
   photoStepSupported: boolean;
   refresh: () => void;
@@ -230,6 +233,8 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
   const enabled = session.phase === 'connected' && session.access?.enabled === true;
   const capabilities = enabled && session.access ? session.access.capabilities : emptyStudioCapabilities();
   const publishingLimits = session.access?.publishingLimits ?? EMPTY_LIMITS;
+  const dailyDiscovery =
+    enabled && session.access ? session.access.dailyDiscovery : emptyDailyDiscoveryAccess();
   const gratitudeStepSupported = enabled && session.gratitudeStepSupported === true;
   const photoStepSupported = enabled && session.photoStepSupported === true;
 
@@ -239,11 +244,21 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       enabled,
       capabilities,
       publishingLimits,
+      dailyDiscovery,
       gratitudeStepSupported,
       photoStepSupported,
       refresh,
     }),
-    [status, enabled, capabilities, publishingLimits, gratitudeStepSupported, photoStepSupported, refresh],
+    [
+      status,
+      enabled,
+      capabilities,
+      publishingLimits,
+      dailyDiscovery,
+      gratitudeStepSupported,
+      photoStepSupported,
+      refresh,
+    ],
   );
 
   return <StudioAccessContext.Provider value={value}>{children}</StudioAccessContext.Provider>;

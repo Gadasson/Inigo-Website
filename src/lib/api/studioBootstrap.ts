@@ -22,18 +22,28 @@ export type StudioPublishingLimits = {
   creator_max_live_guided_sessions: number | null;
 };
 
+/**
+ * Daily Discovery Studio perms from Django model permissions.
+ * Independent of `capabilities` / UserStudioCapability rows.
+ */
+export type DailyDiscoveryStudioAccess = {
+  can_edit: boolean;
+  can_publish: boolean;
+};
+
 export type StudioAccessContract = 'capabilities' | 'legacy' | 'invalid';
 
 /**
  * One parsed view of `studio_access` for the whole Studio UI.
  * Only `enabled` opens the Studio. Only a capability that is boolean true
- * opens that area.
+ * opens that area. Daily Discovery uses `dailyDiscovery` instead of capabilities.
  */
 export type ParsedStudioAccess = {
   contract: StudioAccessContract;
   enabled: boolean;
   capabilities: StudioCapabilities;
   publishingLimits: StudioPublishingLimits;
+  dailyDiscovery: DailyDiscoveryStudioAccess;
 };
 
 export type StudioAccessInfo = {
@@ -42,6 +52,7 @@ export type StudioAccessInfo = {
   capabilities?: unknown;
   creator_publish_cooldown_hours?: unknown;
   creator_max_live_guided_sessions?: unknown;
+  daily_discovery?: unknown;
 };
 
 /**
@@ -63,8 +74,17 @@ const EMPTY_LIMITS: StudioPublishingLimits = {
   creator_max_live_guided_sessions: null,
 };
 
+export const EMPTY_DAILY_DISCOVERY_ACCESS: DailyDiscoveryStudioAccess = {
+  can_edit: false,
+  can_publish: false,
+};
+
 export function emptyStudioCapabilities(): StudioCapabilities {
   return { ...EMPTY_CAPABILITIES };
+}
+
+export function emptyDailyDiscoveryAccess(): DailyDiscoveryStudioAccess {
+  return { ...EMPTY_DAILY_DISCOVERY_ACCESS };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -92,12 +112,21 @@ function capabilitiesFromMap(value: unknown): StudioCapabilities {
   };
 }
 
+function dailyDiscoveryFrom(value: unknown): DailyDiscoveryStudioAccess {
+  if (!isRecord(value)) return emptyDailyDiscoveryAccess();
+  return {
+    can_edit: value.can_edit === true,
+    can_publish: value.can_publish === true,
+  };
+}
+
 function denied(contract: StudioAccessContract, limits: StudioPublishingLimits = EMPTY_LIMITS): ParsedStudioAccess {
   return {
     contract,
     enabled: false,
     capabilities: emptyStudioCapabilities(),
     publishingLimits: limits,
+    dailyDiscovery: emptyDailyDiscoveryAccess(),
   };
 }
 
@@ -118,6 +147,12 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
  * Legacy contract (`capabilities` is absent entirely):
  * - `is_studio_creator === true` grants entry and `guided_sessions` only.
  * - Challenges and recipes stay closed. The old flag never grants them.
+ * - `daily_discovery.can_edit` / `can_publish` still apply when present.
+ *
+ * Daily Discovery:
+ * - Read from `studio_access.daily_discovery` (not from `capabilities`).
+ * - Either boolean true grants area entry when Studio `enabled` is true.
+ * - Publish-only accounts may enter; edit-only accounts never get publish actions.
  */
 export function parseStudioAccess(
   bootstrap: StudioBootstrapResponse | null | undefined,
@@ -126,23 +161,28 @@ export function parseStudioAccess(
   if (!isRecord(access)) return denied('invalid');
 
   const limits = publishingLimitsFrom(access);
+  const dailyDiscovery = dailyDiscoveryFrom(access.daily_discovery);
 
   if (!Object.prototype.hasOwnProperty.call(access, 'capabilities')) {
     const legacyCreator = access.is_studio_creator === true;
+    const enabled = legacyCreator || dailyDiscovery.can_edit || dailyDiscovery.can_publish;
     return {
       contract: 'legacy',
-      enabled: legacyCreator,
+      enabled,
       capabilities: { guided_sessions: legacyCreator, challenges: false, recipes: false },
       publishingLimits: limits,
+      dailyDiscovery: enabled ? dailyDiscovery : emptyDailyDiscoveryAccess(),
     };
   }
 
   const capabilities = capabilitiesFromMap(access.capabilities);
+  const enabled = access.enabled === true;
   return {
     contract: 'capabilities',
-    enabled: access.enabled === true,
-    capabilities: access.enabled === true ? capabilities : emptyStudioCapabilities(),
+    enabled,
+    capabilities: enabled ? capabilities : emptyStudioCapabilities(),
     publishingLimits: limits,
+    dailyDiscovery: enabled ? dailyDiscovery : emptyDailyDiscoveryAccess(),
   };
 }
 
@@ -191,6 +231,17 @@ export function hasStudioCapability(
 ): boolean {
   if (!access?.enabled) return false;
   return access.capabilities[capability] === true;
+}
+
+/**
+ * Daily Discovery area entry: Studio enabled and either edit or publish.
+ * Action buttons still read can_edit / can_publish separately.
+ */
+export function hasDailyDiscoveryStudioAccess(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'dailyDiscovery'> | null | undefined,
+): boolean {
+  if (!access?.enabled) return false;
+  return access.dailyDiscovery.can_edit === true || access.dailyDiscovery.can_publish === true;
 }
 
 export async function fetchStudioBootstrap(token: string): Promise<StudioBootstrapResponse> {

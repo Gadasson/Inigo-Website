@@ -2421,6 +2421,49 @@
   cursor: not-allowed;
 }
 
+.studio-form-page__primary,
+.studio-form-page__secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.6875rem 1.25rem;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.studio-form-page__primary {
+  border: 1px solid var(--color-action-primary);
+  background: var(--color-action-primary);
+  color: var(--color-surface-elevated);
+  box-shadow: 0 1px 2px rgba(var(--inigo-accent-rgb), 0.2);
+}
+
+.studio-form-page__primary:hover:not(:disabled) {
+  background: var(--color-action-hover);
+  border-color: var(--color-action-hover);
+}
+
+.studio-form-page__secondary {
+  border: 1px solid rgba(20, 28, 36, 0.16);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--inigo-charcoal);
+}
+
+.studio-form-page__secondary:hover:not(:disabled) {
+  border-color: rgba(20, 28, 36, 0.28);
+}
+
+.studio-form-page__primary:disabled,
+.studio-form-page__secondary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .studio-draft {
   padding: 1.5rem;
   border-radius: 0.875rem;
@@ -2979,4 +3022,240 @@
 .studio-recipe-preview h3,
 .studio-recipe-preview p {
   margin: 0;
+}
+
+/* —— Daily Discovery —— */
+.studio-dd-board__header,
+.studio-dd-board__toolbar,
+.studio-dd-board__embedded-actions,
+.studio-dd-day__header,
+.studio-dd-day__actions,
+.studio-dd-day__status-row,
+.studio-dd-special-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.studio-dd-board__legend,
+.studio-dd-day-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.studio-dd-board__summary,
+.studio-dd-board__perms,
+.studio-dd-day__hint,
+.studio-dd-notice {
+  color: var(--studio-muted, #5c6570);
+  margin: 0 0 1rem;
+}
+
+.studio-dd-notice {
+  color: #1f6a45;
+}
+
+.studio-dd-board__days,
+.studio-dd-special-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+}
+
+.studio-dd-special-list {
+  grid-template-columns: 1fr;
+}
+
+.studio-dd-day-card,
+.studio-dd-special-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid rgba(20, 28, 36, 0.12);
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.72);
+  text-decoration: none;
+  color: inherit;
+  min-height: 6.5rem;
+}
+
+.studio-dd-special-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.studio-dd-day-card:hover,
+.studio-dd-special-card:hover {
+  border-color: rgba(20, 28, 36, 0.28);
+}
+
+.studio-dd-day-card--empty {
+  opacity: 0.72;
+}
+
+.studio-dd-day-card__date,
+.studio-dd-special-card__label {
+  font-weight: 600;
+}
+
+.studio-dd-day-card__label {
+  font-size: 0.92rem;
+  color: var(--studio-muted, #5c6570);
+}
+
+.studio-dd-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  padding: 0.18rem 0.45rem;
+  border-radius: 999px;
+  background: #e8ecf0;
+  color: #31404d;
+}
+
+.studio-dd-badge--published,
+.studio-dd-badge--active {
+  background: #d9f0e3;
+  color: #1f6a45;
+}
+
+.studio-dd-badge--draft {
+  background: #fff1d6;
+  color: #8a5a00;
+}
+
+.studio-dd-badge--missing,
+.studio-dd-badge--cancelled {
+  background: #fde2e2;
+  color: #8f2d2d;
+}
+
+.studio-dd-badge--empty {
+  background: #eef1f4;
+  color: #66727d;
+}
+
+.studio-dd-day__form,
+.studio-dd-option,
+.studio-dd-day__previews,
+.studio-dd-target {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.studio-dd-option {
+  padding: 1rem;
+  border: 1px solid rgba(20, 28, 36, 0.1);
+  border-radius: 0.85rem;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.studio-dd-option__title,
+.studio-dd-preview__heading {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.studio-dd-day__previews {
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  margin-bottom: 1.25rem;
+}
+
+.studio-dd-preview {
+  padding: 1rem;
+  border-radius: 0.85rem;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(20, 28, 36, 0.1);
+  display: grid;
+  gap: 0.55rem;
+}
+
+.studio-dd-preview--empty {
+  color: var(--studio-muted, #5c6570);
+}
+
+.studio-dd-preview__message,
+.studio-dd-preview__question {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.studio-dd-preview__options {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.studio-dd-preview__target,
+.studio-dd-target__selected {
+  font-size: 0.9rem;
+  color: var(--studio-muted, #5c6570);
+}
+
+.studio-dd-target__timer {
+  display: grid;
+  grid-template-columns: 1fr 6rem;
+  gap: 0.75rem;
+}
+
+.studio-dd-guided-picker__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.studio-dd-guided-picker__item {
+  width: 100%;
+  text-align: start;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(20, 28, 36, 0.12);
+  background: #fff;
+  cursor: pointer;
+}
+
+.studio-dd-guided-picker__item--selected {
+  border-color: #1f6a45;
+  background: #edf8f1;
+}
+
+.studio-dd-guided-picker__meta {
+  font-size: 0.82rem;
+  color: var(--studio-muted, #5c6570);
+}
+
+.studio-dd-problems {
+  margin: 0;
+  padding-inline-start: 1.1rem;
+  color: #8f2d2d;
+}
+
+@media (max-width: 40rem) {
+  .studio-dd-target__timer {
+    grid-template-columns: 1fr;
+  }
+
+  .studio-dd-special-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
