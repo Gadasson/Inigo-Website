@@ -18,10 +18,12 @@ import {
   type DailyDiscoveryProblem,
   type DailyDiscoveryVersion,
 } from '@/lib/api/studioDailyDiscovery';
+import { useStudioLocale } from '@/contexts/StudioIntlContext';
 import {
   buildSaveDraftBody,
   canEditDailyDiscovery,
   canPublishDailyDiscovery,
+  formatDiscoveryDayHeading,
   formStateFromVersion,
   problemsForOptionField,
   type DailyDiscoveryFormState,
@@ -37,6 +39,7 @@ type Props = {
 
 export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 'he' }: Props) {
   const t = useTranslations('dailyDiscovery');
+  const { locale } = useStudioLocale();
   const router = useRouter();
   const { getIdToken } = useAuth();
   const [language, setLanguage] = useState<DailyDiscoveryLanguage>(initialLanguage);
@@ -239,10 +242,19 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
     return t('editingNone');
   }, [draft, published, t]);
 
+  const dayHeading = formatDiscoveryDayHeading(month, day, locale === 'en' ? 'en' : 'he');
+  const statusBadge = draft ? (
+    <span className="studio-dd-badge studio-dd-badge--draft">{t('badgeDraft')}</span>
+  ) : published ? (
+    <span className="studio-dd-badge studio-dd-badge--published">{t('badgePublished')}</span>
+  ) : (
+    <span className="studio-dd-badge studio-dd-badge--empty">{t('badgeNoLive')}</span>
+  );
+
   if (loading) {
     return (
       <main className="studio-workspace">
-        <div className="studio-workspace__container">
+        <div className="studio-workspace__container studio-dd-page">
           <p className="studio-session-list__status">{t('loadingDay')}</p>
         </div>
       </main>
@@ -251,7 +263,7 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
 
   return (
     <main className="studio-workspace">
-      <div className="studio-workspace__container studio-dd-day">
+      <div className="studio-workspace__container studio-dd-page studio-dd-day">
         <Link href="/studio/daily-discovery" className="studio-form-page__back">
           <span className="studio-back-arrow" aria-hidden>
             ←
@@ -259,18 +271,19 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
           {t('backToBoard')}
         </Link>
 
-        <header className="studio-dd-day__header">
-          <div>
-            <h1 className="studio-workspace__title">
-              {t('dayTitle', {
-                date: `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
-              })}
-            </h1>
-            <p className="studio-workspace__lede">
+        <header className="studio-dd-page-header">
+          <div className="studio-dd-page-header__copy">
+            <div className="studio-dd-page-header__title-row">
+              <h1 className="studio-dd-page-header__title">{dayHeading}</h1>
+              {statusBadge}
+            </div>
+            <p className="studio-dd-page-header__lede">
               {discovery?.label || t('dayNoDiscovery')}
             </p>
+            <p className="studio-dd-day__status">{liveLabel}</p>
+            <p className="studio-dd-day__status">{editingLabel}</p>
           </div>
-          <label className="studio-form__field">
+          <label className="studio-form__field studio-dd-toolbar__field">
             <span>{t('contentLanguage')}</span>
             <select
               value={language}
@@ -289,11 +302,6 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
           </label>
         </header>
 
-        <div className="studio-dd-day__status-row">
-          <p className="studio-dd-day__status">{liveLabel}</p>
-          <p className="studio-dd-day__status">{editingLabel}</p>
-        </div>
-
         {error ? (
           <p className="studio-form__error" role="alert">
             {error}
@@ -306,8 +314,8 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
         ) : null}
 
         {!discovery ? (
-          <section className="studio-dd-day__empty">
-            <p>{t('dayEmptyBody')}</p>
+          <section className="studio-dd-empty">
+            <p className="studio-dd-empty__body">{t('dayEmptyBody')}</p>
             {canEdit && canPublish ? (
               <button
                 type="button"
@@ -323,7 +331,7 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
           </section>
         ) : (
           <>
-            <div className="studio-dd-day__actions">
+            <div className="studio-dd-actions" role="toolbar" aria-label={t('actionsLabel')}>
               {canEdit && !draft ? (
                 <button
                   type="button"
@@ -344,6 +352,13 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
                   {saving ? t('saving') : t('saveDraft')}
                 </button>
               ) : null}
+              <button
+                type="button"
+                className="studio-form-page__secondary"
+                onClick={() => setShowPreview((value) => !value)}
+              >
+                {showPreview ? t('hidePreview') : t('showPreview')}
+              </button>
               {canPublish && draft ? (
                 <button
                   type="button"
@@ -354,13 +369,6 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
                   {publishing ? t('publishing') : t('publish')}
                 </button>
               ) : null}
-              <button
-                type="button"
-                className="studio-form-page__secondary"
-                onClick={() => setShowPreview((value) => !value)}
-              >
-                {showPreview ? t('hidePreview') : t('showPreview')}
-              </button>
             </div>
 
             {showPreview ? (
@@ -404,13 +412,16 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
                 void onSave();
               }}
             >
-              <fieldset disabled={!canEdit || !draft}>
+              <fieldset className="studio-dd-copy" disabled={!canEdit || !draft}>
+                <legend className="visually-hidden">{t('copyLegend')}</legend>
                 <label className="studio-form__field">
                   <span>{t('message')}</span>
                   <textarea
-                    rows={4}
+                    rows={5}
                     value={form.message}
-                    onChange={(event) => setForm((current) => ({ ...current, message: event.target.value }))}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, message: event.target.value }))
+                    }
                   />
                 </label>
                 <label className="studio-form__field">
@@ -418,10 +429,14 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
                   <textarea
                     rows={2}
                     value={form.question}
-                    onChange={(event) => setForm((current) => ({ ...current, question: event.target.value }))}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, question: event.target.value }))
+                    }
                   />
                 </label>
+              </fieldset>
 
+              <div className="studio-dd-options">
                 {form.options.map((option, index) => {
                   const optionIndex = index as 0 | 1;
                   const targetProblems = problemsForOptionField(problems, option.position, 'target');
@@ -430,42 +445,53 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
                       <h2 className="studio-dd-option__title">
                         {t('optionHeading', { position: option.position })}
                       </h2>
-                      <label className="studio-form__field">
-                        <span>{t('optionLabel')}</span>
-                        <input
-                          value={option.label}
-                          onChange={(event) => updateOption(optionIndex, { label: event.target.value })}
+                      <div className="studio-dd-option__user">
+                        <p className="studio-dd-option__section-label">{t('optionUserSees')}</p>
+                        <label className="studio-form__field">
+                          <span>{t('optionLabel')}</span>
+                          <input
+                            value={option.label}
+                            disabled={!canEdit || !draft}
+                            onChange={(event) =>
+                              updateOption(optionIndex, { label: event.target.value })
+                            }
+                          />
+                        </label>
+                        <label className="studio-form__field">
+                          <span>{t('optionDescription')}</span>
+                          <input
+                            value={option.description}
+                            disabled={!canEdit || !draft}
+                            onChange={(event) =>
+                              updateOption(optionIndex, { description: event.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="studio-dd-option__practice">
+                        <p className="studio-dd-option__section-label">{t('optionPractice')}</p>
+                        <label className="studio-form__field">
+                          <span>{t('optionHint')}</span>
+                          <input
+                            value={option.target_hint}
+                            disabled={!canEdit || !draft}
+                            onChange={(event) =>
+                              updateOption(optionIndex, { target_hint: event.target.value })
+                            }
+                          />
+                        </label>
+                        <DailyDiscoveryTargetFields
+                          language={language}
+                          value={option.target}
+                          disabled={!canEdit || !draft}
+                          problems={targetProblems}
+                          onChange={(target) => updateOption(optionIndex, { target })}
                         />
-                      </label>
-                      <label className="studio-form__field">
-                        <span>{t('optionDescription')}</span>
-                        <input
-                          value={option.description}
-                          onChange={(event) =>
-                            updateOption(optionIndex, { description: event.target.value })
-                          }
-                        />
-                      </label>
-                      <label className="studio-form__field">
-                        <span>{t('optionHint')}</span>
-                        <input
-                          value={option.target_hint}
-                          onChange={(event) =>
-                            updateOption(optionIndex, { target_hint: event.target.value })
-                          }
-                        />
-                      </label>
-                      <DailyDiscoveryTargetFields
-                        language={language}
-                        value={option.target}
-                        disabled={!canEdit || !draft}
-                        problems={targetProblems}
-                        onChange={(target) => updateOption(optionIndex, { target })}
-                      />
+                      </div>
                     </section>
                   );
                 })}
-              </fieldset>
+              </div>
             </form>
 
             {!canEdit && canPublish ? (

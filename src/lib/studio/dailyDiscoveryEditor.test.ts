@@ -8,7 +8,9 @@ import {
 import {
   buildSaveDraftBody,
   dayStatusFlags,
+  formatDiscoveryDayHeading,
   formStateFromVersion,
+  messagePreviewFromDay,
   problemsForOptionField,
   secondsFromMinutes,
 } from '@/lib/studio/dailyDiscoveryEditor';
@@ -146,5 +148,29 @@ describe('daily discovery draft helpers', () => {
       { hasDraft: true, hasPublished: true, missingTargets: true, empty: false },
     );
     assert.equal(secondsFromMinutes(3), 180);
+  });
+
+  it('formats readable day headings for he and en', () => {
+    assert.match(formatDiscoveryDayHeading(12, 2, 'he'), /2/);
+    assert.match(formatDiscoveryDayHeading(12, 2, 'he'), /דצמבר/);
+    assert.equal(formatDiscoveryDayHeading(12, 2, 'en'), 'December 2');
+  });
+
+  it('previews message text from draft before published', () => {
+    assert.equal(
+      messagePreviewFromDay({
+        draft_version: { message: '  Draft   line  ' },
+        published_version: { message: 'Published' },
+      }),
+      'Draft line',
+    );
+    assert.equal(
+      messagePreviewFromDay({
+        draft_version: null,
+        published_version: { message: 'Published only' },
+      }),
+      'Published only',
+    );
+    assert.equal(messagePreviewFromDay({}), '');
   });
 });

@@ -12,6 +12,7 @@ import {
   type DailyDiscoverySpecialPlacement,
 } from '@/lib/api/studioDailyDiscovery';
 import { canEditDailyDiscovery } from '@/lib/studio/dailyDiscoveryEditor';
+import { DAILY_DISCOVERY_HREF, DAILY_DISCOVERY_SPECIAL_HREF } from '@/lib/studio/studioAreas';
 
 export default function DailyDiscoverySpecialList() {
   const t = useTranslations('dailyDiscovery');
@@ -52,18 +53,24 @@ export default function DailyDiscoverySpecialList() {
 
   return (
     <main className="studio-workspace">
-      <div className="studio-workspace__container">
-        <Link href="/studio/daily-discovery" className="studio-form-page__back">
-          <span className="studio-back-arrow" aria-hidden>
-            ←
-          </span>{' '}
-          {t('backToBoard')}
-        </Link>
+      <div className="studio-workspace__container studio-dd-page">
+        <nav className="studio-dd-nav" aria-label={t('areaNavLabel')}>
+          <Link href={DAILY_DISCOVERY_HREF} className="studio-dd-nav__link">
+            {t('navAnnual')}
+          </Link>
+          <Link
+            href={DAILY_DISCOVERY_SPECIAL_HREF}
+            className="studio-dd-nav__link studio-dd-nav__link--active"
+            aria-current="page"
+          >
+            {t('navSpecial')}
+          </Link>
+        </nav>
 
-        <header className="studio-dd-board__header">
-          <div>
-            <h1 className="studio-workspace__title">{t('specialTitle')}</h1>
-            <p className="studio-workspace__lede">{t('specialLede')}</p>
+        <header className="studio-dd-page-header">
+          <div className="studio-dd-page-header__copy">
+            <h1 className="studio-dd-page-header__title">{t('specialTitle')}</h1>
+            <p className="studio-dd-page-header__lede">{t('specialLede')}</p>
           </div>
           {canEdit ? (
             <Link href="/studio/daily-discovery/special/new" className="studio-form-page__primary">
@@ -72,26 +79,28 @@ export default function DailyDiscoverySpecialList() {
           ) : null}
         </header>
 
-        <div className="studio-dd-board__toolbar">
-          <label className="studio-form__field">
-            <span>{t('contentLanguage')}</span>
-            <select
-              value={language}
-              onChange={(event) => setLanguage(event.target.value as DailyDiscoveryLanguage)}
-            >
-              <option value="he">{t('language.he')}</option>
-              <option value="en">{t('language.en')}</option>
-            </select>
-          </label>
-          <label className="studio-form__field">
-            <span>{t('specialStatusFilter')}</span>
-            <select value={status} onChange={(event) => setStatus(event.target.value)}>
-              <option value="">{t('specialStatusAll')}</option>
-              <option value="draft">{t('specialStatus.draft')}</option>
-              <option value="active">{t('specialStatus.active')}</option>
-              <option value="cancelled">{t('specialStatus.cancelled')}</option>
-            </select>
-          </label>
+        <div className="studio-dd-toolbar">
+          <div className="studio-dd-toolbar__group">
+            <label className="studio-form__field studio-dd-toolbar__field">
+              <span>{t('contentLanguage')}</span>
+              <select
+                value={language}
+                onChange={(event) => setLanguage(event.target.value as DailyDiscoveryLanguage)}
+              >
+                <option value="he">{t('language.he')}</option>
+                <option value="en">{t('language.en')}</option>
+              </select>
+            </label>
+            <label className="studio-form__field studio-dd-toolbar__field">
+              <span>{t('specialStatusFilter')}</span>
+              <select value={status} onChange={(event) => setStatus(event.target.value)}>
+                <option value="">{t('specialStatusAll')}</option>
+                <option value="draft">{t('specialStatus.draft')}</option>
+                <option value="active">{t('specialStatus.active')}</option>
+                <option value="cancelled">{t('specialStatus.cancelled')}</option>
+              </select>
+            </label>
+          </div>
         </div>
 
         {loading ? <p className="studio-session-list__status">{t('loadingSpecial')}</p> : null}
@@ -102,13 +111,13 @@ export default function DailyDiscoverySpecialList() {
         ) : null}
 
         {!loading && !error && rows.length === 0 ? (
-          <div className="studio-session-list__empty">
-            <p className="studio-session-list__empty-title">{t('specialEmptyTitle')}</p>
-            <p className="studio-session-list__empty-text">{t('specialEmptyBody')}</p>
+          <div className="studio-dd-empty">
+            <p className="studio-dd-empty__title">{t('specialEmptyTitle')}</p>
+            <p className="studio-dd-empty__body">{t('specialEmptyBody')}</p>
           </div>
         ) : null}
 
-        <ul className="studio-dd-special-list">
+        <ul className="studio-dd-day-list">
           {rows.map((row) => {
             const contentPublished = row.published_version != null;
             const contentDraft = row.draft_version != null;
@@ -116,15 +125,13 @@ export default function DailyDiscoverySpecialList() {
               <li key={row.id}>
                 <Link
                   href={`/studio/daily-discovery/special/${row.id}?language=${language}`}
-                  className="studio-dd-special-card"
+                  className="studio-dd-day-row"
                 >
-                  <div>
-                    <strong>{row.placement_date}</strong>
-                    <span className="studio-dd-special-card__label">
-                      {row.label || row.discovery.label || row.discovery.discovery_id}
-                    </span>
-                  </div>
-                  <div className="studio-dd-day-card__badges">
+                  <span className="studio-dd-day-row__date">{row.placement_date}</span>
+                  <span className="studio-dd-day-row__message">
+                    {row.label || row.discovery.label || row.discovery.discovery_id}
+                  </span>
+                  <span className="studio-dd-day-row__states">
                     <span className={`studio-dd-badge studio-dd-badge--${row.status}`}>
                       {t(`specialStatus.${row.status}`)}
                     </span>
@@ -145,7 +152,7 @@ export default function DailyDiscoverySpecialList() {
                         {t('placementNeedsActivate')}
                       </span>
                     ) : null}
-                  </div>
+                  </span>
                 </Link>
               </li>
             );

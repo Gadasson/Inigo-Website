@@ -295,7 +295,7 @@ export default function DailyDiscoverySpecialEditor({
   if (loading) {
     return (
       <main className="studio-workspace">
-        <div className="studio-workspace__container">
+        <div className="studio-workspace__container studio-dd-page">
           <p className="studio-session-list__status">{t('loadingSpecial')}</p>
         </div>
       </main>
@@ -307,7 +307,7 @@ export default function DailyDiscoverySpecialEditor({
 
   return (
     <main className="studio-workspace">
-      <div className="studio-workspace__container studio-dd-day">
+      <div className="studio-workspace__container studio-dd-page studio-dd-day">
         <Link href="/studio/daily-discovery/special" className="studio-form-page__back">
           <span className="studio-back-arrow" aria-hidden>
             ←
@@ -315,26 +315,24 @@ export default function DailyDiscoverySpecialEditor({
           {t('backToSpecialList')}
         </Link>
 
-        <header className="studio-dd-day__header">
-          <div>
-            <h1 className="studio-workspace__title">
-              {isNew ? t('createSpecial') : t('editSpecial')}
-            </h1>
-            <p className="studio-workspace__lede">
-              {placement
-                ? t('specialStatesHint', {
-                    content: contentNeedsPublish
-                      ? t('contentNeedsPublish')
-                      : t('badgePublished'),
-                    placement: placementNeedsActivate
-                      ? t('placementNeedsActivate')
-                      : t('specialStatus.active'),
-                  })
-                : t('specialCreateLede')}
-            </p>
+        <header className="studio-dd-page-header">
+          <div className="studio-dd-page-header__copy">
+            <div className="studio-dd-page-header__title-row">
+              <h1 className="studio-dd-page-header__title">
+                {isNew
+                  ? t('createSpecial')
+                  : label.trim() || placementDate || t('editSpecial')}
+              </h1>
+              {placement ? (
+                <span className={`studio-dd-badge studio-dd-badge--${placement.status}`}>
+                  {t(`specialStatus.${placement.status}`)}
+                </span>
+              ) : null}
+            </div>
+            <p className="studio-dd-page-header__lede">{t('specialCreateLede')}</p>
           </div>
           {!isNew ? (
-            <label className="studio-form__field">
+            <label className="studio-form__field studio-dd-toolbar__field">
               <span>{t('contentLanguage')}</span>
               <select
                 value={language}
@@ -412,24 +410,38 @@ export default function DailyDiscoverySpecialEditor({
 
         {placement ? (
           <>
-            <div className="studio-dd-day__status-row">
-              <p className="studio-dd-day__status">
-                {t('contentState')}:{' '}
-                {placement.published_version
-                  ? t('usersSeePublished', {
-                      version: placement.published_version.version_number,
-                    })
-                  : t('contentNeedsPublish')}
-                {placement.draft_version
-                  ? ` · ${t('editingDraft', { version: placement.draft_version.version_number })}`
-                  : ''}
-              </p>
-              <p className="studio-dd-day__status">
-                {t('placementState')}: {t(`specialStatus.${placement.status}`)}
-              </p>
+            <div className="studio-dd-state-cards">
+              <div className="studio-dd-state-card">
+                <p className="studio-dd-state-card__label">{t('contentState')}</p>
+                <p className="studio-dd-state-card__value">
+                  {placement.published_version
+                    ? t('usersSeePublished', {
+                        version: placement.published_version.version_number,
+                      })
+                    : t('contentNeedsPublish')}
+                </p>
+                {placement.draft_version ? (
+                  <p className="studio-dd-state-card__meta">
+                    {t('editingDraft', { version: placement.draft_version.version_number })}
+                  </p>
+                ) : null}
+              </div>
+              <div className="studio-dd-state-card">
+                <p className="studio-dd-state-card__label">{t('placementState')}</p>
+                <p className="studio-dd-state-card__value">
+                  {t(`specialStatus.${placement.status}`)}
+                </p>
+                <p className="studio-dd-state-card__meta">
+                  {placementNeedsActivate
+                    ? t('placementNeedsActivate')
+                    : contentNeedsPublish
+                      ? t('contentNeedsPublish')
+                      : t('specialStatus.active')}
+                </p>
+              </div>
             </div>
 
-            <div className="studio-dd-day__actions">
+            <div className="studio-dd-actions" role="toolbar" aria-label={t('actionsLabel')}>
               {canEditDailyDiscovery(access) && !placement.draft_version ? (
                 <button
                   type="button"
@@ -450,6 +462,18 @@ export default function DailyDiscoverySpecialEditor({
                   {t('saveDraft')}
                 </button>
               ) : null}
+              <button
+                type="button"
+                className="studio-form-page__secondary"
+                onClick={() =>
+                  document.getElementById('studio-dd-special-preview')?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'start',
+                  })
+                }
+              >
+                {t('showPreview')}
+              </button>
               {canPublish && placement.draft_version ? (
                 <button
                   type="button"
@@ -483,7 +507,7 @@ export default function DailyDiscoverySpecialEditor({
             </div>
 
             {preview ? (
-              <section className="studio-dd-day__previews">
+              <section id="studio-dd-special-preview" className="studio-dd-day__previews">
                 <DailyDiscoveryVersionPreview
                   title={t('previewSpecial')}
                   version={preview.special.published_version}
@@ -520,11 +544,15 @@ export default function DailyDiscoverySpecialEditor({
                 void onSaveDraft();
               }}
             >
-              <fieldset disabled={!canEditDailyDiscovery(access) || !placement.draft_version}>
+              <fieldset
+                className="studio-dd-copy"
+                disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
+              >
+                <legend className="visually-hidden">{t('copyLegend')}</legend>
                 <label className="studio-form__field">
                   <span>{t('message')}</span>
                   <textarea
-                    rows={4}
+                    rows={5}
                     value={form.message}
                     onChange={(event) =>
                       setForm((current) => ({ ...current, message: event.target.value }))
@@ -541,6 +569,8 @@ export default function DailyDiscoverySpecialEditor({
                     }
                   />
                 </label>
+              </fieldset>
+              <div className="studio-dd-options">
                 {form.options.map((option, index) => {
                   const optionIndex = index as 0 | 1;
                   return (
@@ -548,26 +578,53 @@ export default function DailyDiscoverySpecialEditor({
                       <h2 className="studio-dd-option__title">
                         {t('optionHeading', { position: option.position })}
                       </h2>
-                      <label className="studio-form__field">
-                        <span>{t('optionLabel')}</span>
-                        <input
-                          value={option.label}
-                          onChange={(event) =>
-                            updateOption(optionIndex, { label: event.target.value })
-                          }
+                      <div className="studio-dd-option__user">
+                        <p className="studio-dd-option__section-label">{t('optionUserSees')}</p>
+                        <label className="studio-form__field">
+                          <span>{t('optionLabel')}</span>
+                          <input
+                            value={option.label}
+                            disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
+                            onChange={(event) =>
+                              updateOption(optionIndex, { label: event.target.value })
+                            }
+                          />
+                        </label>
+                        <label className="studio-form__field">
+                          <span>{t('optionDescription')}</span>
+                          <input
+                            value={option.description}
+                            disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
+                            onChange={(event) =>
+                              updateOption(optionIndex, { description: event.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <div className="studio-dd-option__practice">
+                        <p className="studio-dd-option__section-label">{t('optionPractice')}</p>
+                        <label className="studio-form__field">
+                          <span>{t('optionHint')}</span>
+                          <input
+                            value={option.target_hint}
+                            disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
+                            onChange={(event) =>
+                              updateOption(optionIndex, { target_hint: event.target.value })
+                            }
+                          />
+                        </label>
+                        <DailyDiscoveryTargetFields
+                          language={language}
+                          value={option.target}
+                          disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
+                          problems={problemsForOptionField(problems, option.position, 'target')}
+                          onChange={(target) => updateOption(optionIndex, { target })}
                         />
-                      </label>
-                      <DailyDiscoveryTargetFields
-                        language={language}
-                        value={option.target}
-                        disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
-                        problems={problemsForOptionField(problems, option.position, 'target')}
-                        onChange={(target) => updateOption(optionIndex, { target })}
-                      />
+                      </div>
                     </section>
                   );
                 })}
-              </fieldset>
+              </div>
             </form>
           </>
         ) : null}

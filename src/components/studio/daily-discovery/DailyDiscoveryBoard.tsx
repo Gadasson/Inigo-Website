@@ -5,14 +5,19 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
+import { useStudioLocale } from '@/contexts/StudioIntlContext';
 import {
   fetchDailyDiscoveryCalendar,
   parseDailyDiscoveryApiFailure,
   type DailyDiscoveryCalendarDay,
   type DailyDiscoveryLanguage,
 } from '@/lib/api/studioDailyDiscovery';
-import { dayStatusFlags } from '@/lib/studio/dailyDiscoveryEditor';
-import { DAILY_DISCOVERY_SPECIAL_HREF } from '@/lib/studio/studioAreas';
+import {
+  dayStatusFlags,
+  formatDiscoveryDayHeading,
+  messagePreviewFromDay,
+} from '@/lib/studio/dailyDiscoveryEditor';
+import { DAILY_DISCOVERY_HREF, DAILY_DISCOVERY_SPECIAL_HREF } from '@/lib/studio/studioAreas';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
@@ -26,11 +31,13 @@ function dayHref(month: number, day: number, language: DailyDiscoveryLanguage) {
 
 export default function DailyDiscoveryBoard({ embedded = false }: Props) {
   const t = useTranslations('dailyDiscovery');
+  const { locale } = useStudioLocale();
   const { getIdToken } = useAuth();
   const { dailyDiscovery } = useStudioAccess();
   const [month, setMonth] = useState(() => new Date().getMonth() + 1);
   const [language, setLanguage] = useState<DailyDiscoveryLanguage>('he');
   const [days, setDays] = useState<DailyDiscoveryCalendarDay[]>([]);
+  const [onlyNeedsPractice, setOnlyNeedsPractice] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,66 +76,76 @@ export default function DailyDiscoveryBoard({ embedded = false }: Props) {
       if (flags.hasPublished) published += 1;
       if (flags.missingTargets) missing += 1;
     }
-    return { draft, published, missing, empty };
+    return { draft, published, missing, empty, total: days.length };
   }, [days]);
+
+  const visibleDays = useMemo(() => {
+    if (!onlyNeedsPractice) return days;
+    return days.filter((day) => dayStatusFlags(day).missingTargets);
+  }, [days, onlyNeedsPractice]);
+
+  const monthFullyEmpty = summary.total > 0 && summary.empty === summary.total;
+  const uiLocale = locale === 'en' ? 'en' : 'he';
 
   return (
     <section className={`studio-dd-board${embedded ? ' studio-dd-board--embedded' : ''}`}>
-      {!embedded ? (
-        <header className="studio-dd-board__header">
-          <div>
-            <h1 className="studio-workspace__title">{t('boardTitle')}</h1>
-            <p className="studio-workspace__lede">{t('boardLede')}</p>
-          </div>
-          <Link href={DAILY_DISCOVERY_SPECIAL_HREF} className="studio-form-page__secondary">
-            {t('specialDaysLink')}
-          </Link>
-        </header>
-      ) : (
-        <div className="studio-dd-board__embedded-actions">
-          <Link href={DAILY_DISCOVERY_SPECIAL_HREF} className="studio-form-page__secondary">
-            {t('specialDaysLink')}
-          </Link>
-          <Link href="/studio/daily-discovery" className="studio-form-page__secondary">
-            {t('openFullBoard')}
-          </Link>
-        </div>
-      )}
+      <nav className="studio-dd-nav" aria-label={t('areaNavLabel')}>
+        <Link
+          href={DAILY_DISCOVERY_HREF}
+          className="studio-dd-nav__link studio-dd-nav__link--active"
+          aria-current="page"
+        >
+          {t('navAnnual')}
+        </Link>
+        <Link href={DAILY_DISCOVERY_SPECIAL_HREF} className="studio-dd-nav__link">
+          {t('navSpecial')}
+        </Link>
+      </nav>
 
-      <div className="studio-dd-board__toolbar">
-        <label className="studio-form__field studio-dd-board__month">
-          <span>{t('monthLabel')}</span>
-          <select value={month} onChange={(event) => setMonth(Number(event.target.value))}>
-            {MONTHS.map((value) => (
-              <option key={value} value={value}>
-                {t(`month.${value}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="studio-form__field studio-dd-board__language">
-          <span>{t('contentLanguage')}</span>
-          <select
-            value={language}
-            onChange={(event) => setLanguage(event.target.value as DailyDiscoveryLanguage)}
-          >
-            <option value="he">{t('language.he')}</option>
-            <option value="en">{t('language.en')}</option>
-          </select>
-        </label>
+      <header className="studio-dd-page-header">
+        <div className="studio-dd-page-header__copy">
+          <h1 className="studio-dd-page-header__title">{t('boardTitle')}</h1>
+          <p className="studio-dd-page-header__lede">{t('boardLede')}</p>
+        </div>
         <p className="studio-dd-board__perms">
           {dailyDiscovery.can_edit ? t('permEdit') : null}
           {dailyDiscovery.can_edit && dailyDiscovery.can_publish ? ' · ' : null}
           {dailyDiscovery.can_publish ? t('permPublish') : null}
           {!dailyDiscovery.can_edit && !dailyDiscovery.can_publish ? t('permNone') : null}
         </p>
-      </div>
+      </header>
 
-      <div className="studio-dd-board__legend" aria-hidden>
-        <span className="studio-dd-badge studio-dd-badge--published">{t('badgePublished')}</span>
-        <span className="studio-dd-badge studio-dd-badge--draft">{t('badgeDraft')}</span>
-        <span className="studio-dd-badge studio-dd-badge--missing">{t('badgeMissingTargets')}</span>
-        <span className="studio-dd-badge studio-dd-badge--empty">{t('badgeEmpty')}</span>
+      <div className="studio-dd-toolbar">
+        <div className="studio-dd-toolbar__group">
+          <label className="studio-form__field studio-dd-toolbar__field">
+            <span>{t('monthLabel')}</span>
+            <select value={month} onChange={(event) => setMonth(Number(event.target.value))}>
+              {MONTHS.map((value) => (
+                <option key={value} value={value}>
+                  {t(`month.${value}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="studio-form__field studio-dd-toolbar__field">
+            <span>{t('contentLanguage')}</span>
+            <select
+              value={language}
+              onChange={(event) => setLanguage(event.target.value as DailyDiscoveryLanguage)}
+            >
+              <option value="he">{t('language.he')}</option>
+              <option value="en">{t('language.en')}</option>
+            </select>
+          </label>
+        </div>
+        <label className="studio-dd-filter">
+          <input
+            type="checkbox"
+            checked={onlyNeedsPractice}
+            onChange={(event) => setOnlyNeedsPractice(event.target.checked)}
+          />
+          <span>{t('filterNeedsPractice')}</span>
+        </label>
       </div>
 
       <p className="studio-dd-board__summary">
@@ -147,20 +164,52 @@ export default function DailyDiscoveryBoard({ embedded = false }: Props) {
         </p>
       ) : null}
 
-      {!loading && !error ? (
-        <ul className="studio-dd-board__days">
-          {days.map((day) => {
+      {!loading && !error && monthFullyEmpty ? (
+        <div className="studio-dd-empty">
+          <p className="studio-dd-empty__title">{t('monthEmptyTitle')}</p>
+          <p className="studio-dd-empty__body">{t('monthEmptyBody')}</p>
+          <Link
+            href={dayHref(month, 1, language)}
+            className="studio-form-page__primary"
+          >
+            {t('monthEmptyAction', { day: formatDiscoveryDayHeading(month, 1, uiLocale) })}
+          </Link>
+        </div>
+      ) : null}
+
+      {!loading && !error && !monthFullyEmpty && visibleDays.length === 0 ? (
+        <div className="studio-dd-empty">
+          <p className="studio-dd-empty__title">{t('filterEmptyTitle')}</p>
+          <p className="studio-dd-empty__body">{t('filterEmptyBody')}</p>
+          <button
+            type="button"
+            className="studio-form-page__secondary"
+            onClick={() => setOnlyNeedsPractice(false)}
+          >
+            {t('filterClear')}
+          </button>
+        </div>
+      ) : null}
+
+      {!loading && !error && visibleDays.length > 0 ? (
+        <ul className="studio-dd-day-list">
+          {visibleDays.map((day) => {
             const flags = dayStatusFlags(day);
-            const label = day.discovery?.label || day.date_key;
+            const preview = messagePreviewFromDay(day);
+            const heading = formatDiscoveryDayHeading(day.month, day.day, uiLocale);
             return (
               <li key={day.date_key}>
                 <Link
                   href={dayHref(day.month, day.day, language)}
-                  className={`studio-dd-day-card${flags.empty ? ' studio-dd-day-card--empty' : ''}`}
+                  className={`studio-dd-day-row${flags.empty ? ' studio-dd-day-row--empty' : ''}`}
                 >
-                  <span className="studio-dd-day-card__date">{day.date_key}</span>
-                  <span className="studio-dd-day-card__label">{label}</span>
-                  <span className="studio-dd-day-card__badges">
+                  <span className="studio-dd-day-row__date">{heading}</span>
+                  <span className="studio-dd-day-row__message">
+                    {flags.empty
+                      ? t('rowUnassigned')
+                      : preview || t('rowNoMessage')}
+                  </span>
+                  <span className="studio-dd-day-row__states">
                     {flags.hasPublished ? (
                       <span className="studio-dd-badge studio-dd-badge--published">
                         {t('badgePublished')}
@@ -169,13 +218,20 @@ export default function DailyDiscoveryBoard({ embedded = false }: Props) {
                     {flags.hasDraft ? (
                       <span className="studio-dd-badge studio-dd-badge--draft">{t('badgeDraft')}</span>
                     ) : null}
+                    {!flags.hasPublished && !flags.hasDraft && !flags.empty ? (
+                      <span className="studio-dd-badge studio-dd-badge--empty">
+                        {t('badgeNoLive')}
+                      </span>
+                    ) : null}
                     {flags.missingTargets ? (
                       <span className="studio-dd-badge studio-dd-badge--missing">
-                        {t('badgeMissingTargets')}
+                        {t('rowNeedsPractice')}
                       </span>
                     ) : null}
                     {flags.empty ? (
-                      <span className="studio-dd-badge studio-dd-badge--empty">{t('badgeEmpty')}</span>
+                      <span className="studio-dd-badge studio-dd-badge--empty">
+                        {t('rowUnassigned')}
+                      </span>
                     ) : null}
                   </span>
                 </Link>

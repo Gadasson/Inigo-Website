@@ -18,7 +18,7 @@ export default function DailyDiscoveryCapabilityGate({ children }: { children: R
   if (!hasDailyDiscoveryStudioAccess({ enabled, dailyDiscovery })) {
     return (
       <main className="studio-workspace">
-        <div className="studio-workspace__container">
+        <div className="studio-workspace__container studio-dd-page">
           <div className="studio-session-list__empty">
             <p className="studio-session-list__empty-title">{t('unavailableTitle')}</p>
             <p className="studio-session-list__empty-text">{t('unavailableBody')}</p>

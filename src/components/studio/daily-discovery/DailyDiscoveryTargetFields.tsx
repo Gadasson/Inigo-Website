@@ -36,7 +36,7 @@ export default function DailyDiscoveryTargetFields({
   return (
     <div className="studio-dd-target">
       <label className="studio-form__field">
-        <span>{t('targetKind')}</span>
+        <span>{t('practicePicker')}</span>
         <select
           value={kind}
           disabled={disabled}

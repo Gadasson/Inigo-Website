@@ -175,6 +175,31 @@ export function dayStatusFlags(day: {
   };
 }
 
+export function messagePreviewFromDay(day: {
+  draft_version?: { message?: string } | null;
+  published_version?: { message?: string } | null;
+}): string {
+  const raw = day.draft_version?.message || day.published_version?.message || '';
+  const compact = raw.replace(/\s+/g, ' ').trim();
+  if (!compact) return '';
+  if (compact.length <= 96) return compact;
+  return `${compact.slice(0, 93).trimEnd()}…`;
+}
+
+/** Readable day heading for editors, e.g. "2 בדצמבר" / "December 2". */
+export function formatDiscoveryDayHeading(
+  month: number,
+  day: number,
+  locale: 'he' | 'en',
+): string {
+  const date = new Date(Date.UTC(2024, month - 1, day));
+  return new Intl.DateTimeFormat(locale === 'he' ? 'he-IL' : 'en-US', {
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
 export function problemsForOptionField(
   problems: DailyDiscoveryProblem[] | undefined,
   position: number,
