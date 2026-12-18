@@ -6,10 +6,14 @@ import {
   parseStudioAccess,
 } from '@/lib/api/studioBootstrap';
 import {
+  bilingualDayNeedsPractice,
   buildSaveDraftBody,
   dayStatusFlags,
   formatDiscoveryDayHeading,
   formStateFromVersion,
+  formStatesEqual,
+  languageContentStatus,
+  mergeBilingualCalendarDays,
   messagePreviewFromDay,
   problemsForOptionField,
   secondsFromMinutes,
@@ -172,5 +176,75 @@ describe('daily discovery draft helpers', () => {
       'Published only',
     );
     assert.equal(messagePreviewFromDay({}), '');
+  });
+
+  it('classifies per-language content status', () => {
+    assert.equal(languageContentStatus(null), 'unassigned');
+    assert.equal(
+      languageContentStatus({
+        has_calendar_entry: true,
+        draft_version: null,
+        published_version: null,
+      }),
+      'noVersion',
+    );
+    assert.equal(
+      languageContentStatus({
+        has_calendar_entry: true,
+        draft_version: { id: 1 },
+        published_version: { id: 2 },
+      }),
+      'publishedAndDraft',
+    );
+  });
+
+  it('merges he and en calendar days by date', () => {
+    const merged = mergeBilingualCalendarDays(
+      [
+        {
+          month: 12,
+          day: 2,
+          date_key: '12-02',
+          has_calendar_entry: true,
+          draft_version: { message: 'שלום' },
+          published_version: null,
+          missing_targets: true,
+        },
+      ],
+      [
+        {
+          month: 12,
+          day: 2,
+          date_key: '12-02',
+          has_calendar_entry: true,
+          draft_version: null,
+          published_version: { message: 'Hello' },
+          missing_targets: false,
+        },
+        {
+          month: 12,
+          day: 3,
+          date_key: '12-03',
+          has_calendar_entry: false,
+          draft_version: null,
+          published_version: null,
+          missing_targets: false,
+        },
+      ],
+    );
+    assert.equal(merged.length, 2);
+    assert.equal(languageContentStatus(merged[0]?.he), 'draft');
+    assert.equal(languageContentStatus(merged[0]?.en), 'published');
+    assert.equal(bilingualDayNeedsPractice(merged[0]!), true);
+    assert.equal(bilingualDayNeedsPractice(merged[1]!), false);
+  });
+
+  it('detects form dirty state by deep equality', () => {
+    const base = formStateFromVersion(null);
+    assert.equal(formStatesEqual(base, formStateFromVersion(null)), true);
+    assert.equal(
+      formStatesEqual(base, { ...base, message: 'changed' }),
+      false,
+    );
   });
 });

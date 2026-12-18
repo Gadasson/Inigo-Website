@@ -175,15 +175,109 @@ export function dayStatusFlags(day: {
   };
 }
 
+/** Publish/draft state for one language on a calendar day. */
+export type LanguageContentStatus =
+  | 'unassigned'
+  | 'noVersion'
+  | 'draft'
+  | 'published'
+  | 'publishedAndDraft';
+
+export function languageContentStatus(day: {
+  has_calendar_entry: boolean;
+  draft_version?: unknown;
+  published_version?: unknown;
+} | null | undefined): LanguageContentStatus {
+  if (!day || !day.has_calendar_entry) return 'unassigned';
+  const hasDraft = day.draft_version != null;
+  const hasPublished = day.published_version != null;
+  if (hasPublished && hasDraft) return 'publishedAndDraft';
+  if (hasPublished) return 'published';
+  if (hasDraft) return 'draft';
+  return 'noVersion';
+}
+
+export type BilingualCalendarDay = {
+  month: number;
+  day: number;
+  date_key: string;
+  he: DailyDiscoveryCalendarDayLike | null;
+  en: DailyDiscoveryCalendarDayLike | null;
+};
+
+type DailyDiscoveryCalendarDayLike = {
+  month: number;
+  day: number;
+  date_key: string;
+  has_calendar_entry: boolean;
+  draft_version?: { message?: string } | null;
+  published_version?: { message?: string } | null;
+  missing_targets?: boolean;
+};
+
+/** Join he/en calendar responses by month+day. */
+export function mergeBilingualCalendarDays(
+  heDays: DailyDiscoveryCalendarDayLike[],
+  enDays: DailyDiscoveryCalendarDayLike[],
+): BilingualCalendarDay[] {
+  const byKey = new Map<string, BilingualCalendarDay>();
+
+  const upsert = (row: DailyDiscoveryCalendarDayLike, language: DailyDiscoveryLanguage) => {
+    const key = row.date_key || formatDateKey(row.month, row.day);
+    const current = byKey.get(key) ?? {
+      month: row.month,
+      day: row.day,
+      date_key: key,
+      he: null,
+      en: null,
+    };
+    if (language === 'he') current.he = row;
+    else current.en = row;
+    byKey.set(key, current);
+  };
+
+  for (const row of heDays) upsert(row, 'he');
+  for (const row of enDays) upsert(row, 'en');
+
+  return [...byKey.values()].sort((a, b) => a.day - b.day || a.month - b.month);
+}
+
+export function bilingualDayNeedsPractice(row: BilingualCalendarDay): boolean {
+  return row.he?.missing_targets === true || row.en?.missing_targets === true;
+}
+
+export function bilingualDayIsUnassigned(row: BilingualCalendarDay): boolean {
+  const heEmpty = !row.he || !row.he.has_calendar_entry;
+  const enEmpty = !row.en || !row.en.has_calendar_entry;
+  return heEmpty && enEmpty;
+}
+
 export function messagePreviewFromDay(day: {
   draft_version?: { message?: string } | null;
   published_version?: { message?: string } | null;
-}): string {
+} | null | undefined): string {
+  if (!day) return '';
   const raw = day.draft_version?.message || day.published_version?.message || '';
   const compact = raw.replace(/\s+/g, ' ').trim();
   if (!compact) return '';
   if (compact.length <= 96) return compact;
   return `${compact.slice(0, 93).trimEnd()}…`;
+}
+
+export function bilingualMessagePreview(
+  row: BilingualCalendarDay,
+  prefer: DailyDiscoveryLanguage = 'he',
+): string {
+  const primary = prefer === 'he' ? row.he : row.en;
+  const secondary = prefer === 'he' ? row.en : row.he;
+  return messagePreviewFromDay(primary) || messagePreviewFromDay(secondary);
+}
+
+export function formStatesEqual(
+  a: DailyDiscoveryFormState,
+  b: DailyDiscoveryFormState,
+): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** Readable day heading for editors, e.g. "2 בדצמבר" / "December 2". */
