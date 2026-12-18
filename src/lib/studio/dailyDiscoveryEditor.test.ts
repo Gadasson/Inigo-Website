@@ -14,9 +14,11 @@ import {
   formStatesEqual,
   languageContentStatus,
   mergeBilingualCalendarDays,
+  mergeBilingualSpecials,
   messagePreviewFromDay,
   problemsForOptionField,
   secondsFromMinutes,
+  specialLanguageContentStatus,
 } from '@/lib/studio/dailyDiscoveryEditor';
 import { studioHomeView } from '@/lib/studio/studioAreas';
 
@@ -246,5 +248,34 @@ describe('daily discovery draft helpers', () => {
       formStatesEqual(base, { ...base, message: 'changed' }),
       false,
     );
+  });
+
+  it('merges special placements by id across languages', () => {
+    const merged = mergeBilingualSpecials(
+      [
+        {
+          id: 7,
+          placement_date: '2026-12-24',
+          status: 'active',
+          label: 'ערב חג',
+          draft_version: null,
+          published_version: { id: 1 },
+        },
+      ],
+      [
+        {
+          id: 7,
+          placement_date: '2026-12-24',
+          status: 'active',
+          label: 'ערב חג',
+          draft_version: { id: 2 },
+          published_version: null,
+        },
+      ],
+    );
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0]?.id, 7);
+    assert.equal(specialLanguageContentStatus(merged[0]?.he), 'published');
+    assert.equal(specialLanguageContentStatus(merged[0]?.en), 'draft');
   });
 });

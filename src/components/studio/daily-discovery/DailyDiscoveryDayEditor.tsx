@@ -32,7 +32,7 @@ import {
   type DailyDiscoveryFormState,
   type LanguageContentStatus,
 } from '@/lib/studio/dailyDiscoveryEditor';
-import DailyDiscoveryTargetFields from './DailyDiscoveryTargetFields';
+import DailyDiscoveryOptionCard from './DailyDiscoveryOptionCard';
 import DailyDiscoveryVersionPreview from './DailyDiscoveryVersionPreview';
 
 type Props = {
@@ -729,60 +729,19 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
                   <div className="studio-dd-options">
                     {activePane.form.options.map((option, index) => {
                       const optionIndex = index as 0 | 1;
-                      const targetProblems = problemsForOptionField(
-                        activePane.problems,
-                        option.position,
-                        'target',
-                      );
                       return (
-                        <section key={option.position} className="studio-dd-option">
-                          <h2 className="studio-dd-option__title">
-                            {t('optionHeading', { position: option.position })}
-                          </h2>
-                          <div className="studio-dd-option__user">
-                            <p className="studio-dd-option__section-label">{t('optionUserSees')}</p>
-                            <label className="studio-form__field">
-                              <span>{t('optionLabel')}</span>
-                              <input
-                                value={option.label}
-                                disabled={!canEdit || !draft}
-                                onChange={(event) =>
-                                  updateOption(optionIndex, { label: event.target.value })
-                                }
-                              />
-                            </label>
-                            <label className="studio-form__field">
-                              <span>{t('optionDescription')}</span>
-                              <input
-                                value={option.description}
-                                disabled={!canEdit || !draft}
-                                onChange={(event) =>
-                                  updateOption(optionIndex, { description: event.target.value })
-                                }
-                              />
-                            </label>
-                          </div>
-                          <div className="studio-dd-option__practice">
-                            <p className="studio-dd-option__section-label">{t('optionPractice')}</p>
-                            <label className="studio-form__field">
-                              <span>{t('optionHint')}</span>
-                              <input
-                                value={option.target_hint}
-                                disabled={!canEdit || !draft}
-                                onChange={(event) =>
-                                  updateOption(optionIndex, { target_hint: event.target.value })
-                                }
-                              />
-                            </label>
-                            <DailyDiscoveryTargetFields
-                              language={activeLanguage}
-                              value={option.target}
-                              disabled={!canEdit || !draft}
-                              problems={targetProblems}
-                              onChange={(target) => updateOption(optionIndex, { target })}
-                            />
-                          </div>
-                        </section>
+                        <DailyDiscoveryOptionCard
+                          key={option.position}
+                          option={option}
+                          language={activeLanguage}
+                          disabled={!canEdit || !draft}
+                          problems={problemsForOptionField(
+                            activePane.problems,
+                            option.position,
+                            'target',
+                          )}
+                          onChange={(patch) => updateOption(optionIndex, patch)}
+                        />
                       );
                     })}
                   </div>

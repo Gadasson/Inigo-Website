@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
+import { useStudioLocale } from '@/contexts/StudioIntlContext';
 import {
   activateDailyDiscoverySpecial,
   cancelDailyDiscoverySpecial,
@@ -25,14 +26,18 @@ import {
   type DailyDiscoveryVersion,
 } from '@/lib/api/studioDailyDiscovery';
 import {
+  DAILY_DISCOVERY_LANGUAGES,
   buildSaveDraftBody,
   canEditDailyDiscovery,
   canPublishDailyDiscovery,
   formStateFromVersion,
+  formStatesEqual,
   problemsForOptionField,
+  specialLanguageContentStatus,
   type DailyDiscoveryFormState,
+  type LanguageContentStatus,
 } from '@/lib/studio/dailyDiscoveryEditor';
-import DailyDiscoveryTargetFields from './DailyDiscoveryTargetFields';
+import DailyDiscoveryOptionCard from './DailyDiscoveryOptionCard';
 import DailyDiscoveryVersionPreview from './DailyDiscoveryVersionPreview';
 
 type Props = {
@@ -40,259 +45,477 @@ type Props = {
   initialLanguage?: DailyDiscoveryLanguage;
 };
 
+type LanguagePaneState = {
+  loaded: boolean;
+  loading: boolean;
+  error: string | null;
+  notice: string | null;
+  placement: DailyDiscoverySpecialPlacement | null;
+  preview: DailyDiscoverySpecialPreview | null;
+  access: DailyDiscoveryPerms;
+  form: DailyDiscoveryFormState;
+  baseline: DailyDiscoveryFormState;
+  draftRevision: number;
+  editingVersionId: number | null;
+  problems: DailyDiscoveryProblem[];
+  showPreview: boolean;
+  busy: boolean;
+};
+
+function emptyPane(access: DailyDiscoveryPerms): LanguagePaneState {
+  const form = formStateFromVersion(null);
+  return {
+    loaded: false,
+    loading: false,
+    error: null,
+    notice: null,
+    placement: null,
+    preview: null,
+    access,
+    form,
+    baseline: form,
+    draftRevision: 0,
+    editingVersionId: null,
+    problems: [],
+    showPreview: false,
+    busy: false,
+  };
+}
+
+function paneFromDetail(
+  placement: DailyDiscoverySpecialPlacement,
+  access: DailyDiscoveryPerms,
+  preview: DailyDiscoverySpecialPreview | null,
+): LanguagePaneState {
+  const active = placement.draft_version ?? placement.published_version ?? null;
+  const form = formStateFromVersion(active);
+  return {
+    loaded: true,
+    loading: false,
+    error: null,
+    notice: null,
+    placement,
+    preview,
+    access,
+    form,
+    baseline: form,
+    draftRevision: active?.draft_revision ?? 0,
+    editingVersionId: active?.status === 'draft' ? active.version_id : null,
+    problems: active?.problems ?? [],
+    showPreview: false,
+    busy: false,
+  };
+}
+
+function applyVersionToPane(
+  pane: LanguagePaneState,
+  version: DailyDiscoveryVersion,
+  access?: DailyDiscoveryPerms,
+): LanguagePaneState {
+  const form = formStateFromVersion(version);
+  return {
+    ...pane,
+    form,
+    baseline: form,
+    draftRevision: version.draft_revision,
+    editingVersionId: version.status === 'draft' ? version.version_id : null,
+    problems: version.problems ?? [],
+    access: access ?? pane.access,
+  };
+}
+
+function isPaneDirty(pane: LanguagePaneState): boolean {
+  return pane.loaded && !formStatesEqual(pane.form, pane.baseline);
+}
+
 export default function DailyDiscoverySpecialEditor({
   placementId,
   initialLanguage = 'he',
 }: Props) {
   const t = useTranslations('dailyDiscovery');
+  const { locale } = useStudioLocale();
   const router = useRouter();
   const { getIdToken } = useAuth();
   const { dailyDiscovery: bootstrapAccess } = useStudioAccess();
   const isNew = placementId == null;
 
-  const [language, setLanguage] = useState<DailyDiscoveryLanguage>(initialLanguage);
+  const [activeLanguage, setActiveLanguage] = useState<DailyDiscoveryLanguage>(initialLanguage);
   const [placementDate, setPlacementDate] = useState('');
   const [label, setLabel] = useState('');
-  const [placement, setPlacement] = useState<DailyDiscoverySpecialPlacement | null>(null);
-  const [preview, setPreview] = useState<DailyDiscoverySpecialPreview | null>(null);
-  const [access, setAccess] = useState<DailyDiscoveryPerms>(bootstrapAccess);
-  const [form, setForm] = useState<DailyDiscoveryFormState>(formStateFromVersion(null));
-  const [draftRevision, setDraftRevision] = useState(0);
-  const [editingVersionId, setEditingVersionId] = useState<number | null>(null);
-  const [problems, setProblems] = useState<DailyDiscoveryProblem[]>([]);
-  const [loading, setLoading] = useState(!isNew);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [sharedBusy, setSharedBusy] = useState(false);
+  const [sharedError, setSharedError] = useState<string | null>(null);
+  const [sharedNotice, setSharedNotice] = useState<string | null>(null);
+  const [panes, setPanes] = useState<Record<DailyDiscoveryLanguage, LanguagePaneState>>({
+    he: emptyPane(bootstrapAccess),
+    en: emptyPane(bootstrapAccess),
+  });
+  const panesRef = useRef(panes);
+  panesRef.current = panes;
+  const loadGeneration = useRef<Record<DailyDiscoveryLanguage, number>>({ he: 0, en: 0 });
 
-  const canEditEffective = canEditDailyDiscovery(isNew ? bootstrapAccess : access);
-  const canPublish = canPublishDailyDiscovery(isNew ? bootstrapAccess : access);
+  const updatePane = useCallback(
+    (
+      language: DailyDiscoveryLanguage,
+      updater: (current: LanguagePaneState) => LanguagePaneState,
+    ) => {
+      setPanes((current) => ({
+        ...current,
+        [language]: updater(current[language]),
+      }));
+    },
+    [],
+  );
 
-  const applyVersion = (version: DailyDiscoveryVersion) => {
-    setForm(formStateFromVersion(version));
-    setDraftRevision(version.draft_revision);
-    setEditingVersionId(version.status === 'draft' ? version.version_id : null);
-    setProblems(version.problems ?? []);
-  };
+  const loadLanguage = useCallback(
+    async (
+      language: DailyDiscoveryLanguage,
+      options?: { mode?: 'skip-if-loaded' | 'soft' | 'force' },
+    ) => {
+      if (placementId == null) return;
+      const mode = options?.mode ?? 'skip-if-loaded';
+      const current = panesRef.current[language];
+      if (mode === 'skip-if-loaded' && current.loaded && !current.loading) return;
 
-  const load = useCallback(async () => {
-    if (placementId == null) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const token = await getIdToken();
-      const [detail, previewResponse] = await Promise.all([
-        fetchDailyDiscoverySpecial(placementId, { language }, token),
-        previewDailyDiscoverySpecial(placementId, { language }, token),
-      ]);
-      setPlacement(detail.placement);
-      setAccess(detail.access);
-      setPlacementDate(detail.placement.placement_date);
-      setLabel(detail.placement.label || '');
-      setPreview(previewResponse);
-      const active =
-        detail.placement.draft_version ?? detail.placement.published_version ?? null;
-      if (active) applyVersion(active);
-      else {
-        setForm(formStateFromVersion(null));
-        setEditingVersionId(null);
-        setProblems([]);
+      const generation = (loadGeneration.current[language] += 1);
+      updatePane(language, (pane) => ({ ...pane, loading: true, error: null }));
+
+      try {
+        const token = await getIdToken();
+        const [detail, previewResponse] = await Promise.all([
+          fetchDailyDiscoverySpecial(placementId, { language }, token),
+          previewDailyDiscoverySpecial(placementId, { language }, token),
+        ]);
+        if (loadGeneration.current[language] !== generation) return;
+
+        setPanes((currentPanes) => {
+          const existing = currentPanes[language];
+          if (mode !== 'force' && existing.loaded && isPaneDirty(existing)) {
+            return {
+              ...currentPanes,
+              [language]: {
+                ...existing,
+                loading: false,
+                placement: detail.placement,
+                preview: previewResponse,
+                access: detail.access,
+              },
+            };
+          }
+          return {
+            ...currentPanes,
+            [language]: paneFromDetail(detail.placement, detail.access, previewResponse),
+          };
+        });
+
+        setPlacementDate(detail.placement.placement_date);
+        setLabel(detail.placement.label || '');
+      } catch (err) {
+        if (loadGeneration.current[language] !== generation) return;
+        updatePane(language, (pane) => ({
+          ...pane,
+          loading: false,
+          error: parseDailyDiscoveryApiFailure(err).detail,
+        }));
       }
-    } catch (err) {
-      setError(parseDailyDiscoveryApiFailure(err).detail);
-    } finally {
-      setLoading(false);
-    }
-  }, [placementId, language, getIdToken]);
+    },
+    [getIdToken, placementId, updatePane],
+  );
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (placementId == null) return;
+    void loadLanguage('he');
+    void loadLanguage('en');
+  }, [loadLanguage, placementId]);
 
-  const updateOption = (index: 0 | 1, patch: Partial<DailyDiscoveryFormState['options'][0]>) => {
-    setForm((current) => {
-      const options = [...current.options] as DailyDiscoveryFormState['options'];
+  useEffect(() => {
+    setActiveLanguage(initialLanguage);
+  }, [initialLanguage]);
+
+  const activePane = panes[activeLanguage];
+  const placement =
+    activePane.placement ?? panes.he.placement ?? panes.en.placement ?? null;
+  const anyDirty =
+    DAILY_DISCOVERY_LANGUAGES.some((language) => isPaneDirty(panes[language])) ||
+    (placement != null &&
+      (placementDate !== (placement.placement_date || '') ||
+        label !== (placement.label || '')));
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!anyDirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [anyDirty]);
+
+  const confirmLeaveIfDirty = () => {
+    if (!anyDirty) return true;
+    return window.confirm(t('unsavedLeaveConfirm'));
+  };
+
+  const selectLanguage = (language: DailyDiscoveryLanguage) => {
+    setActiveLanguage(language);
+    if (placementId != null) {
+      router.replace(`/studio/daily-discovery/special/${placementId}?language=${language}`, {
+        scroll: false,
+      });
+      void loadLanguage(language);
+    }
+  };
+
+  const updateActiveForm = (updater: (form: DailyDiscoveryFormState) => DailyDiscoveryFormState) => {
+    updatePane(activeLanguage, (pane) => ({
+      ...pane,
+      form: updater(pane.form),
+      notice: null,
+    }));
+  };
+
+  const updateOption = (
+    index: 0 | 1,
+    patch: Partial<DailyDiscoveryFormState['options'][0]>,
+  ) => {
+    updateActiveForm((form) => {
+      const options = [...form.options] as DailyDiscoveryFormState['options'];
       options[index] = { ...options[index], ...patch };
-      return { ...current, options };
+      return { ...form, options };
     });
   };
 
+  const canEditEffective = canEditDailyDiscovery(
+    isNew ? bootstrapAccess : activePane.access,
+  );
+  const canPublish = canPublishDailyDiscovery(isNew ? bootstrapAccess : activePane.access);
+  const draft = activePane.placement?.draft_version ?? null;
+  const published = activePane.placement?.published_version ?? null;
+  const languageName = t(`language.${activeLanguage}`);
+
+  const statusLabel = (status: LanguageContentStatus) => {
+    switch (status) {
+      case 'noVersion':
+        return t('langStatusNoVersion');
+      case 'draft':
+        return t('badgeDraft');
+      case 'published':
+        return t('badgePublished');
+      case 'publishedAndDraft':
+        return t('langStatusPublishedAndDraft');
+      default:
+        return t('rowUnassigned');
+    }
+  };
+
+  const tabStatus = (language: DailyDiscoveryLanguage): LanguageContentStatus =>
+    specialLanguageContentStatus(panes[language].placement);
+
   const onCreate = async () => {
     if (!placementDate) {
-      setError(t('specialDateRequired'));
+      setSharedError(t('specialDateRequired'));
       return;
     }
-    setBusy(true);
-    setError(null);
+    setSharedBusy(true);
+    setSharedError(null);
     try {
       const token = await getIdToken();
       const response = await createDailyDiscoverySpecial(
         {
           placement_date: placementDate,
           label,
-          language,
+          language: activeLanguage,
           create_draft: true,
         },
         token,
       );
       router.replace(
-        `/studio/daily-discovery/special/${response.placement.id}?language=${language}`,
+        `/studio/daily-discovery/special/${response.placement.id}?language=${activeLanguage}`,
       );
     } catch (err) {
-      setError(parseDailyDiscoveryApiFailure(err).detail);
+      setSharedError(parseDailyDiscoveryApiFailure(err).detail);
     } finally {
-      setBusy(false);
+      setSharedBusy(false);
     }
   };
 
   const onSavePlacement = async () => {
-    if (placementId == null || !canEditDailyDiscovery(access)) return;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
+    if (placementId == null || !canEditEffective) return;
+    setSharedBusy(true);
+    setSharedError(null);
+    setSharedNotice(null);
     try {
       const token = await getIdToken();
       const response = await updateDailyDiscoverySpecial(
         placementId,
-        { language, placement_date: placementDate, label },
+        { language: activeLanguage, placement_date: placementDate, label },
         token,
       );
-      setPlacement(response.placement);
-      setAccess(response.access);
-      setNotice(t('specialSaved'));
-      const previewResponse = await previewDailyDiscoverySpecial(placementId, { language }, token);
-      setPreview(previewResponse);
+      setPlacementDate(response.placement.placement_date);
+      setLabel(response.placement.label || '');
+      setSharedNotice(t('specialSaved'));
+      await loadLanguage('he', { mode: 'soft' });
+      await loadLanguage('en', { mode: 'soft' });
     } catch (err) {
-      setError(parseDailyDiscoveryApiFailure(err).detail);
+      setSharedError(parseDailyDiscoveryApiFailure(err).detail);
     } finally {
-      setBusy(false);
+      setSharedBusy(false);
     }
   };
 
   const onCreateDraft = async () => {
-    if (!placement || !canEditDailyDiscovery(access)) return;
-    setBusy(true);
-    setError(null);
+    const discoveryPk = placement?.discovery.discovery_pk;
+    if (!canEditEffective || discoveryPk == null) return;
+    updatePane(activeLanguage, (pane) => ({
+      ...pane,
+      busy: true,
+      error: null,
+      notice: null,
+    }));
     try {
       const token = await getIdToken();
       const response = await createDailyDiscoveryDraft(
         {
-          language,
-          discovery_pk: placement.discovery.discovery_pk,
-          from_version_id: placement.published_version?.version_id,
+          language: activeLanguage,
+          discovery_pk: discoveryPk,
+          from_version_id: published?.version_id,
         },
         token,
       );
-      applyVersion(response.version);
-      setAccess(response.access);
-      setNotice(t('draftCreated'));
-      await load();
+      updatePane(activeLanguage, (pane) => ({
+        ...applyVersionToPane(pane, response.version, response.access),
+        busy: false,
+        notice: t('draftCreated'),
+        loaded: true,
+      }));
+      await loadLanguage(activeLanguage, { mode: 'force' });
     } catch (err) {
-      setError(parseDailyDiscoveryApiFailure(err).detail);
-    } finally {
-      setBusy(false);
+      updatePane(activeLanguage, (pane) => ({
+        ...pane,
+        busy: false,
+        error: parseDailyDiscoveryApiFailure(err).detail,
+      }));
     }
   };
 
   const onSaveDraft = async () => {
-    if (editingVersionId == null || !canEditDailyDiscovery(access)) return;
-    setBusy(true);
-    setError(null);
+    if (!canEditEffective || activePane.editingVersionId == null) return;
+    updatePane(activeLanguage, (pane) => ({
+      ...pane,
+      busy: true,
+      error: null,
+      notice: null,
+    }));
     try {
       const token = await getIdToken();
       const response = await saveDailyDiscoveryDraft(
-        editingVersionId,
-        buildSaveDraftBody(form, draftRevision),
+        activePane.editingVersionId,
+        buildSaveDraftBody(activePane.form, activePane.draftRevision),
         token,
       );
-      applyVersion(response.version);
-      setAccess(response.access);
-      setNotice(t('draftSaved'));
-      await load();
+      updatePane(activeLanguage, (pane) => ({
+        ...applyVersionToPane(pane, response.version, response.access),
+        busy: false,
+        notice: t('draftSaved'),
+      }));
+      await loadLanguage(activeLanguage, { mode: 'force' });
     } catch (err) {
       const failure = parseDailyDiscoveryApiFailure(err);
-      setError(failure.detail);
-      if (failure.problems.length) setProblems(failure.problems);
-    } finally {
-      setBusy(false);
+      updatePane(activeLanguage, (pane) => ({
+        ...pane,
+        busy: false,
+        error: failure.detail,
+        problems: failure.problems.length ? failure.problems : pane.problems,
+      }));
     }
   };
 
   const onPublishContent = async () => {
-    if (editingVersionId == null || !canPublish) return;
-    setBusy(true);
-    setError(null);
+    if (!canPublish || activePane.editingVersionId == null) return;
+    updatePane(activeLanguage, (pane) => ({
+      ...pane,
+      busy: true,
+      error: null,
+      notice: null,
+    }));
     try {
       const token = await getIdToken();
-      let versionId = editingVersionId;
-      let revision = draftRevision;
-      if (canEditDailyDiscovery(access)) {
+      let versionId = activePane.editingVersionId;
+      let revision = activePane.draftRevision;
+      if (canEditEffective) {
         const saved = await saveDailyDiscoveryDraft(
-          editingVersionId,
-          buildSaveDraftBody(form, draftRevision),
+          activePane.editingVersionId,
+          buildSaveDraftBody(activePane.form, activePane.draftRevision),
           token,
         );
-        applyVersion(saved.version);
+        updatePane(activeLanguage, (pane) => applyVersionToPane(pane, saved.version, saved.access));
         versionId = saved.version.version_id;
         revision = saved.version.draft_revision;
       }
-      const published = await publishDailyDiscoveryVersion(
+      const publishedResponse = await publishDailyDiscoveryVersion(
         versionId,
         { expected_revision: revision },
         token,
       );
-      applyVersion(published.version);
-      setAccess(published.access);
-      setNotice(t('contentPublished'));
-      await load();
+      updatePane(activeLanguage, (pane) => ({
+        ...applyVersionToPane(pane, publishedResponse.version, publishedResponse.access),
+        busy: false,
+        notice: t('contentPublished'),
+        showPreview: true,
+      }));
+      await loadLanguage(activeLanguage, { mode: 'force' });
     } catch (err) {
       const failure = parseDailyDiscoveryApiFailure(err);
-      setError(failure.detail);
-      if (failure.problems.length) setProblems(failure.problems);
-    } finally {
-      setBusy(false);
+      updatePane(activeLanguage, (pane) => ({
+        ...pane,
+        busy: false,
+        error: failure.detail,
+        problems: failure.problems.length ? failure.problems : pane.problems,
+      }));
     }
   };
 
   const onActivate = async () => {
     if (placementId == null || !canPublish) return;
-    setBusy(true);
-    setError(null);
+    setSharedBusy(true);
+    setSharedError(null);
     try {
       const token = await getIdToken();
-      const response = await activateDailyDiscoverySpecial(placementId, token);
-      setPlacement(response.placement);
-      setAccess(response.access);
-      setNotice(t('placementActivated'));
-      const previewResponse = await previewDailyDiscoverySpecial(placementId, { language }, token);
-      setPreview(previewResponse);
+      await activateDailyDiscoverySpecial(placementId, token);
+      setSharedNotice(t('placementActivated'));
+      await loadLanguage('he', { mode: 'soft' });
+      await loadLanguage('en', { mode: 'soft' });
     } catch (err) {
-      setError(parseDailyDiscoveryApiFailure(err).detail);
+      setSharedError(parseDailyDiscoveryApiFailure(err).detail);
     } finally {
-      setBusy(false);
+      setSharedBusy(false);
     }
   };
 
   const onCancelPlacement = async () => {
     if (placementId == null || !canPublish) return;
-    setBusy(true);
-    setError(null);
+    setSharedBusy(true);
+    setSharedError(null);
     try {
       const token = await getIdToken();
-      const response = await cancelDailyDiscoverySpecial(placementId, token);
-      setPlacement(response.placement);
-      setAccess(response.access);
-      setNotice(t('placementCancelled'));
-      const previewResponse = await previewDailyDiscoverySpecial(placementId, { language }, token);
-      setPreview(previewResponse);
+      await cancelDailyDiscoverySpecial(placementId, token);
+      setSharedNotice(t('placementCancelled'));
+      await loadLanguage('he', { mode: 'soft' });
+      await loadLanguage('en', { mode: 'soft' });
     } catch (err) {
-      setError(parseDailyDiscoveryApiFailure(err).detail);
+      setSharedError(parseDailyDiscoveryApiFailure(err).detail);
     } finally {
-      setBusy(false);
+      setSharedBusy(false);
     }
   };
 
-  if (loading) {
+  const bothLoading =
+    !isNew &&
+    panes.he.loading &&
+    !panes.he.loaded &&
+    panes.en.loading &&
+    !panes.en.loaded;
+
+  if (bothLoading) {
     return (
       <main className="studio-workspace">
         <div className="studio-workspace__container studio-dd-page">
@@ -302,13 +525,25 @@ export default function DailyDiscoverySpecialEditor({
     );
   }
 
-  const contentNeedsPublish = placement != null && placement.published_version == null;
-  const placementNeedsActivate = placement != null && placement.status !== 'active';
+  const activeStatus = tabStatus(activeLanguage);
+  const needsCreateLanguageDraft =
+    placement != null &&
+    !draft &&
+    (activeStatus === 'noVersion' || activeStatus === 'published');
+  const preview = activePane.preview;
+  const otherLanguage: DailyDiscoveryLanguage = activeLanguage === 'he' ? 'en' : 'he';
+  const otherPublished = panes[otherLanguage].placement?.published_version != null;
 
   return (
     <main className="studio-workspace">
       <div className="studio-workspace__container studio-dd-page studio-dd-day">
-        <Link href="/studio/daily-discovery/special" className="studio-form-page__back">
+        <Link
+          href="/studio/daily-discovery/special"
+          className="studio-form-page__back"
+          onClick={(event) => {
+            if (!confirmLeaveIfDirty()) event.preventDefault();
+          }}
+        >
           <span className="studio-back-arrow" aria-hidden>
             ←
           </span>{' '}
@@ -319,49 +554,29 @@ export default function DailyDiscoverySpecialEditor({
           <div className="studio-dd-page-header__copy">
             <div className="studio-dd-page-header__title-row">
               <h1 className="studio-dd-page-header__title">
-                {isNew
-                  ? t('createSpecial')
-                  : label.trim() || placementDate || t('editSpecial')}
+                {isNew ? t('createSpecial') : label.trim() || placementDate || t('editSpecial')}
               </h1>
               {placement ? (
                 <span className={`studio-dd-badge studio-dd-badge--${placement.status}`}>
                   {t(`specialStatus.${placement.status}`)}
                 </span>
               ) : null}
+              {anyDirty ? (
+                <span className="studio-dd-badge studio-dd-badge--draft">{t('unsavedBadge')}</span>
+              ) : null}
             </div>
             <p className="studio-dd-page-header__lede">{t('specialCreateLede')}</p>
           </div>
-          {!isNew ? (
-            <label className="studio-form__field studio-dd-toolbar__field">
-              <span>{t('contentLanguage')}</span>
-              <select
-                value={language}
-                onChange={(event) => {
-                  const next = event.target.value as DailyDiscoveryLanguage;
-                  setLanguage(next);
-                  if (placementId != null) {
-                    router.replace(
-                      `/studio/daily-discovery/special/${placementId}?language=${next}`,
-                      { scroll: false },
-                    );
-                  }
-                }}
-              >
-                <option value="he">{t('language.he')}</option>
-                <option value="en">{t('language.en')}</option>
-              </select>
-            </label>
-          ) : null}
         </header>
 
-        {error ? (
+        {sharedError ? (
           <p className="studio-form__error" role="alert">
-            {error}
+            {sharedError}
           </p>
         ) : null}
-        {notice ? (
+        {sharedNotice ? (
           <p className="studio-dd-notice" role="status">
-            {notice}
+            {sharedNotice}
           </p>
         ) : null}
 
@@ -371,7 +586,7 @@ export default function DailyDiscoverySpecialEditor({
             <input
               type="date"
               value={placementDate}
-              disabled={!canEditEffective || busy}
+              disabled={!canEditEffective || sharedBusy}
               onChange={(event) => setPlacementDate(event.target.value)}
             />
           </label>
@@ -379,7 +594,7 @@ export default function DailyDiscoverySpecialEditor({
             <span>{t('specialLabel')}</span>
             <input
               value={label}
-              disabled={!canEditEffective || busy}
+              disabled={!canEditEffective || sharedBusy}
               onChange={(event) => setLabel(event.target.value)}
             />
           </label>
@@ -388,244 +603,299 @@ export default function DailyDiscoverySpecialEditor({
               <button
                 type="button"
                 className="studio-form-page__primary"
-                disabled={busy}
+                disabled={sharedBusy}
                 onClick={() => void onCreate()}
               >
-                {busy ? t('creating') : t('createSpecial')}
+                {sharedBusy ? t('creating') : t('createSpecial')}
               </button>
             ) : (
               <p className="studio-dd-day__hint">{t('editOnlyHint')}</p>
             )
-          ) : canEditDailyDiscovery(access) ? (
+          ) : canEditEffective ? (
             <button
               type="button"
               className="studio-form-page__secondary"
-              disabled={busy}
+              disabled={sharedBusy}
               onClick={() => void onSavePlacement()}
             >
-              {busy ? t('saving') : t('saveSpecialMeta')}
+              {sharedBusy ? t('saving') : t('saveSpecialMeta')}
+            </button>
+          ) : null}
+          {!isNew && canPublish && placement?.status !== 'active' ? (
+            <button
+              type="button"
+              className="studio-form-page__primary"
+              disabled={sharedBusy}
+              onClick={() => void onActivate()}
+            >
+              {t('activatePlacement')}
+            </button>
+          ) : null}
+          {!isNew && canPublish && placement?.status === 'active' ? (
+            <button
+              type="button"
+              className="studio-form-page__secondary"
+              disabled={sharedBusy}
+              onClick={() => void onCancelPlacement()}
+            >
+              {t('cancelPlacement')}
             </button>
           ) : null}
         </section>
 
         {placement ? (
           <>
-            <div className="studio-dd-state-cards">
-              <div className="studio-dd-state-card">
-                <p className="studio-dd-state-card__label">{t('contentState')}</p>
-                <p className="studio-dd-state-card__value">
-                  {placement.published_version
-                    ? t('usersSeePublished', {
-                        version: placement.published_version.version_number,
-                      })
-                    : t('contentNeedsPublish')}
+            <div className="studio-dd-lang-tabs" role="tablist" aria-label={t('languageTabsLabel')}>
+              {DAILY_DISCOVERY_LANGUAGES.map((language) => {
+                const selected = language === activeLanguage;
+                const status = tabStatus(language);
+                const dirty = isPaneDirty(panes[language]);
+                return (
+                  <button
+                    key={language}
+                    type="button"
+                    role="tab"
+                    id={`studio-dd-special-tab-${language}`}
+                    aria-selected={selected}
+                    aria-controls={`studio-dd-special-panel-${language}`}
+                    tabIndex={selected ? 0 : -1}
+                    className={`studio-dd-lang-tabs__tab${selected ? ' studio-dd-lang-tabs__tab--active' : ''}`}
+                    onClick={() => selectLanguage(language)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                      event.preventDefault();
+                      const index = DAILY_DISCOVERY_LANGUAGES.indexOf(language);
+                      const delta =
+                        event.key === 'ArrowRight'
+                          ? locale === 'he'
+                            ? -1
+                            : 1
+                          : locale === 'he'
+                            ? 1
+                            : -1;
+                      const next =
+                        DAILY_DISCOVERY_LANGUAGES[
+                          (index + delta + DAILY_DISCOVERY_LANGUAGES.length) %
+                            DAILY_DISCOVERY_LANGUAGES.length
+                        ];
+                      selectLanguage(next);
+                    }}
+                  >
+                    <span className="studio-dd-lang-tabs__name">{t(`language.${language}`)}</span>
+                    <span className="studio-dd-lang-tabs__status">
+                      {statusLabel(status)}
+                      {dirty ? ` · ${t('unsavedBadge')}` : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              role="tabpanel"
+              id={`studio-dd-special-panel-${activeLanguage}`}
+              aria-labelledby={`studio-dd-special-tab-${activeLanguage}`}
+              lang={activeLanguage}
+              dir={activeLanguage === 'he' ? 'rtl' : 'ltr'}
+              className="studio-dd-lang-panel"
+            >
+              {activePane.loading && !activePane.loaded ? (
+                <p className="studio-session-list__status">{t('loadingSpecial')}</p>
+              ) : null}
+              {activePane.error ? (
+                <p className="studio-form__error" role="alert">
+                  {activePane.error}
                 </p>
-                {placement.draft_version ? (
-                  <p className="studio-dd-state-card__meta">
-                    {t('editingDraft', { version: placement.draft_version.version_number })}
+              ) : null}
+              {activePane.notice ? (
+                <p className="studio-dd-notice" role="status">
+                  {activePane.notice}
+                </p>
+              ) : null}
+
+              <div className="studio-dd-state-cards">
+                <div className="studio-dd-state-card">
+                  <p className="studio-dd-state-card__label">{t('contentState')}</p>
+                  <p className="studio-dd-state-card__value">
+                    {published
+                      ? t('usersSeePublished', { version: published.version_number })
+                      : t('contentNeedsPublish')}
                   </p>
+                  {draft ? (
+                    <p className="studio-dd-state-card__meta">
+                      {t('editingDraft', { version: draft.version_number })}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="studio-dd-state-card">
+                  <p className="studio-dd-state-card__label">{t('placementState')}</p>
+                  <p className="studio-dd-state-card__value">
+                    {t(`specialStatus.${placement.status}`)}
+                  </p>
+                  <p className="studio-dd-state-card__meta">
+                    {placement.status !== 'active'
+                      ? t('placementNeedsActivate')
+                      : published
+                        ? t('specialStatus.active')
+                        : t('contentNeedsPublish')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="studio-dd-actions" role="toolbar" aria-label={t('actionsLabel')}>
+                {canEditEffective && needsCreateLanguageDraft ? (
+                  <button
+                    type="button"
+                    className="studio-form-page__secondary"
+                    disabled={activePane.busy}
+                    onClick={() => void onCreateDraft()}
+                  >
+                    {activePane.busy
+                      ? t('creating')
+                      : published
+                        ? t('createDraftFromPublished')
+                        : t('createDraftForLanguage', { language: languageName })}
+                  </button>
+                ) : null}
+                {canEditEffective && draft ? (
+                  <button
+                    type="button"
+                    className="studio-form-page__primary"
+                    disabled={activePane.busy || activePane.editingVersionId == null}
+                    onClick={() => void onSaveDraft()}
+                  >
+                    {activePane.busy
+                      ? t('saving')
+                      : t('saveDraftInLanguage', { language: languageName })}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="studio-form-page__secondary"
+                  onClick={() =>
+                    updatePane(activeLanguage, (pane) => ({
+                      ...pane,
+                      showPreview: !pane.showPreview,
+                    }))
+                  }
+                >
+                  {activePane.showPreview ? t('hidePreview') : t('showPreview')}
+                </button>
+                {canPublish && draft ? (
+                  <button
+                    type="button"
+                    className="studio-form-page__primary"
+                    disabled={activePane.busy || activePane.editingVersionId == null}
+                    onClick={() => void onPublishContent()}
+                  >
+                    {activePane.busy
+                      ? t('publishing')
+                      : t('publishInLanguage', { language: languageName })}
+                  </button>
                 ) : null}
               </div>
-              <div className="studio-dd-state-card">
-                <p className="studio-dd-state-card__label">{t('placementState')}</p>
-                <p className="studio-dd-state-card__value">
-                  {t(`specialStatus.${placement.status}`)}
-                </p>
-                <p className="studio-dd-state-card__meta">
-                  {placementNeedsActivate
-                    ? t('placementNeedsActivate')
-                    : contentNeedsPublish
-                      ? t('contentNeedsPublish')
-                      : t('specialStatus.active')}
-                </p>
-              </div>
-            </div>
 
-            <div className="studio-dd-actions" role="toolbar" aria-label={t('actionsLabel')}>
-              {canEditDailyDiscovery(access) && !placement.draft_version ? (
-                <button
-                  type="button"
-                  className="studio-form-page__secondary"
-                  disabled={busy}
-                  onClick={() => void onCreateDraft()}
-                >
-                  {t('createDraftFromPublished')}
-                </button>
-              ) : null}
-              {canEditDailyDiscovery(access) && placement.draft_version ? (
-                <button
-                  type="button"
-                  className="studio-form-page__primary"
-                  disabled={busy || editingVersionId == null}
-                  onClick={() => void onSaveDraft()}
-                >
-                  {t('saveDraft')}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="studio-form-page__secondary"
-                onClick={() =>
-                  document.getElementById('studio-dd-special-preview')?.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'start',
-                  })
-                }
-              >
-                {t('showPreview')}
-              </button>
-              {canPublish && placement.draft_version ? (
-                <button
-                  type="button"
-                  className="studio-form-page__primary"
-                  disabled={busy || editingVersionId == null}
-                  onClick={() => void onPublishContent()}
-                >
-                  {t('publishContent')}
-                </button>
-              ) : null}
-              {canPublish && placement.status !== 'active' ? (
-                <button
-                  type="button"
-                  className="studio-form-page__primary"
-                  disabled={busy}
-                  onClick={() => void onActivate()}
-                >
-                  {t('activatePlacement')}
-                </button>
-              ) : null}
-              {canPublish && placement.status === 'active' ? (
-                <button
-                  type="button"
-                  className="studio-form-page__secondary"
-                  disabled={busy}
-                  onClick={() => void onCancelPlacement()}
-                >
-                  {t('cancelPlacement')}
-                </button>
-              ) : null}
-            </div>
-
-            {preview ? (
-              <section id="studio-dd-special-preview" className="studio-dd-day__previews">
-                <DailyDiscoveryVersionPreview
-                  title={t('previewSpecial')}
-                  version={preview.special.published_version}
-                  emptyLabel={t('previewNoSpecialContent')}
-                />
-                <DailyDiscoveryVersionPreview
-                  title={t('previewAnnual')}
-                  version={preview.annual?.version}
-                  emptyLabel={t('previewNoAnnual')}
-                />
-                <div className="studio-dd-preview">
-                  <h3 className="studio-dd-preview__heading">{t('previewEffective')}</h3>
-                  <p>
-                    {preview.effective.available
-                      ? t('effectiveSource', {
-                          source: preview.effective.source || 'none',
-                          wins: preview.effective.wins_as_special
-                            ? t('winsSpecial')
-                            : t('winsAnnual'),
-                        })
-                      : t('effectiveUnavailable', {
-                          reason: preview.effective.unavailable_reason || 'unknown',
-                        })}
-                  </p>
-                  <DailyDiscoveryVersionPreview version={preview.effective.version} />
-                </div>
-              </section>
-            ) : null}
-
-            <form
-              className="studio-dd-day__form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void onSaveDraft();
-              }}
-            >
-              <fieldset
-                className="studio-dd-copy"
-                disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
-              >
-                <legend className="visually-hidden">{t('copyLegend')}</legend>
-                <label className="studio-form__field">
-                  <span>{t('message')}</span>
-                  <textarea
-                    rows={5}
-                    value={form.message}
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, message: event.target.value }))
-                    }
+              {activePane.showPreview && preview ? (
+                <section id="studio-dd-special-preview" className="studio-dd-day__previews">
+                  <DailyDiscoveryVersionPreview
+                    title={t('previewSpecial')}
+                    version={preview.special.published_version}
+                    emptyLabel={t('previewNoSpecialContent')}
                   />
-                </label>
-                <label className="studio-form__field">
-                  <span>{t('question')}</span>
-                  <textarea
-                    rows={2}
-                    value={form.question}
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, question: event.target.value }))
-                    }
+                  <DailyDiscoveryVersionPreview
+                    title={t('previewAnnual')}
+                    version={preview.annual?.version}
+                    emptyLabel={t('previewNoAnnual')}
                   />
-                </label>
-              </fieldset>
-              <div className="studio-dd-options">
-                {form.options.map((option, index) => {
-                  const optionIndex = index as 0 | 1;
-                  return (
-                    <section key={option.position} className="studio-dd-option">
-                      <h2 className="studio-dd-option__title">
-                        {t('optionHeading', { position: option.position })}
-                      </h2>
-                      <div className="studio-dd-option__user">
-                        <p className="studio-dd-option__section-label">{t('optionUserSees')}</p>
-                        <label className="studio-form__field">
-                          <span>{t('optionLabel')}</span>
-                          <input
-                            value={option.label}
-                            disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
-                            onChange={(event) =>
-                              updateOption(optionIndex, { label: event.target.value })
-                            }
-                          />
-                        </label>
-                        <label className="studio-form__field">
-                          <span>{t('optionDescription')}</span>
-                          <input
-                            value={option.description}
-                            disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
-                            onChange={(event) =>
-                              updateOption(optionIndex, { description: event.target.value })
-                            }
-                          />
-                        </label>
-                      </div>
-                      <div className="studio-dd-option__practice">
-                        <p className="studio-dd-option__section-label">{t('optionPractice')}</p>
-                        <label className="studio-form__field">
-                          <span>{t('optionHint')}</span>
-                          <input
-                            value={option.target_hint}
-                            disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
-                            onChange={(event) =>
-                              updateOption(optionIndex, { target_hint: event.target.value })
-                            }
-                          />
-                        </label>
-                        <DailyDiscoveryTargetFields
-                          language={language}
-                          value={option.target}
-                          disabled={!canEditDailyDiscovery(access) || !placement.draft_version}
-                          problems={problemsForOptionField(problems, option.position, 'target')}
-                          onChange={(target) => updateOption(optionIndex, { target })}
+                  <div className="studio-dd-preview">
+                    <h3 className="studio-dd-preview__heading">{t('previewEffective')}</h3>
+                    <p>
+                      {preview.effective.available
+                        ? t('effectiveSource', {
+                            source: preview.effective.source || 'none',
+                            wins: preview.effective.wins_as_special
+                              ? t('winsSpecial')
+                              : t('winsAnnual'),
+                          })
+                        : t('effectiveUnavailable', {
+                            reason: preview.effective.unavailable_reason || 'unknown',
+                          })}
+                    </p>
+                    {placement.status === 'active' && !published ? (
+                      <p className="studio-dd-day__hint">
+                        {otherPublished
+                          ? t('specialPreviewOtherLanguageOnly', {
+                              language: t(`language.${otherLanguage}`),
+                            })
+                          : t('specialPreviewFallsBackAnnual', {
+                              language: languageName,
+                            })}
+                      </p>
+                    ) : null}
+                    <DailyDiscoveryVersionPreview version={preview.effective.version} />
+                  </div>
+                </section>
+              ) : null}
+
+              {draft || published ? (
+                <form
+                  className="studio-dd-day__form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void onSaveDraft();
+                  }}
+                >
+                  <fieldset className="studio-dd-copy" disabled={!canEditEffective || !draft}>
+                    <legend className="visually-hidden">{t('copyLegend')}</legend>
+                    <label className="studio-form__field">
+                      <span>{t('message')}</span>
+                      <textarea
+                        rows={5}
+                        value={activePane.form.message}
+                        onChange={(event) =>
+                          updateActiveForm((form) => ({
+                            ...form,
+                            message: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="studio-form__field">
+                      <span>{t('question')}</span>
+                      <textarea
+                        rows={2}
+                        value={activePane.form.question}
+                        onChange={(event) =>
+                          updateActiveForm((form) => ({
+                            ...form,
+                            question: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                  </fieldset>
+                  <div className="studio-dd-options">
+                    {activePane.form.options.map((option, index) => {
+                      const optionIndex = index as 0 | 1;
+                      return (
+                        <DailyDiscoveryOptionCard
+                          key={option.position}
+                          option={option}
+                          language={activeLanguage}
+                          disabled={!canEditEffective || !draft}
+                          problems={problemsForOptionField(
+                            activePane.problems,
+                            option.position,
+                            'target',
+                          )}
+                          onChange={(patch) => updateOption(optionIndex, patch)}
                         />
-                      </div>
-                    </section>
-                  );
-                })}
-              </div>
-            </form>
+                      );
+                    })}
+                  </div>
+                </form>
+              ) : null}
+            </div>
           </>
         ) : null}
       </div>

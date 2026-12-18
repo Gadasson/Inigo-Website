@@ -881,6 +881,7 @@
     "copyLegend": "מסר ושאלה",
     "optionUserSees": "מה שהמשתמש יראה",
     "optionPractice": "בחירת תרגול",
+    "optionPracticeOpens": "התרגול שייפתח",
     "practicePicker": "יעד תרגול",
     "language": { "he": "עברית", "en": "English" },
     "month": {
@@ -981,7 +982,9 @@
       "timer_duration_invalid": "משך הטיימר לא תקין"
     },
     "specialTitle": "ימים מיוחדים",
-    "specialLede": "שיבוץ לפי תאריך מלא. פרסום התוכן והפעלת השיבוץ הן פעולות נפרדות.",
+    "specialLede": "שיבוץ אחד לכל תאריך, עם סטטוס תוכן נפרד לעברית ול־English. פרסום התוכן והפעלת השיבוץ הן פעולות נפרדות.",
+    "specialPreviewOtherLanguageOnly": "השיבוץ פעיל, אבל בשפה הזו אין גרסה מפורסמת. בשפה השנייה ({language}) עדיין עשוי להופיע הגילוי המיוחד אם פורסם שם.",
+    "specialPreviewFallsBackAnnual": "בשפה {language} אין גרסה מפורסמת למיוחד — יוצג הגילוי השנתי אם קיים, או שלא יוצג גילוי.",
     "createSpecial": "יצירת יום מיוחד",
     "editSpecial": "יום מיוחד",
     "specialCreateLede": "בחרו תאריך מלא. נוצר גילוי חדש עם טיוטה לעריכה.",

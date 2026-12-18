@@ -280,6 +280,72 @@ export function formStatesEqual(
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+export type SpecialPlacementLike = {
+  id: number;
+  placement_date: string;
+  status: string;
+  label: string;
+  discovery?: { label?: string; discovery_id?: string } | null;
+  draft_version?: unknown;
+  published_version?: unknown;
+};
+
+export type BilingualSpecialRow = {
+  id: number;
+  placement_date: string;
+  status: string;
+  label: string;
+  he: SpecialPlacementLike | null;
+  en: SpecialPlacementLike | null;
+};
+
+/** Join he/en special list rows by placement id. */
+export function mergeBilingualSpecials(
+  heRows: SpecialPlacementLike[],
+  enRows: SpecialPlacementLike[],
+): BilingualSpecialRow[] {
+  const byId = new Map<number, BilingualSpecialRow>();
+
+  const upsert = (row: SpecialPlacementLike, language: DailyDiscoveryLanguage) => {
+    const current = byId.get(row.id) ?? {
+      id: row.id,
+      placement_date: row.placement_date,
+      status: row.status,
+      label: row.label || row.discovery?.label || row.discovery?.discovery_id || '',
+      he: null,
+      en: null,
+    };
+    current.placement_date = row.placement_date || current.placement_date;
+    current.status = row.status || current.status;
+    current.label =
+      row.label ||
+      row.discovery?.label ||
+      row.discovery?.discovery_id ||
+      current.label;
+    if (language === 'he') current.he = row;
+    else current.en = row;
+    byId.set(row.id, current);
+  };
+
+  for (const row of heRows) upsert(row, 'he');
+  for (const row of enRows) upsert(row, 'en');
+
+  return [...byId.values()].sort((a, b) =>
+    a.placement_date < b.placement_date ? 1 : a.placement_date > b.placement_date ? -1 : 0,
+  );
+}
+
+export function specialLanguageContentStatus(
+  placement: { draft_version?: unknown; published_version?: unknown } | null | undefined,
+): LanguageContentStatus {
+  if (!placement) return 'noVersion';
+  return languageContentStatus({
+    has_calendar_entry: true,
+    draft_version: placement.draft_version,
+    published_version: placement.published_version,
+  });
+}
+
 /** Readable day heading for editors, e.g. "2 בדצמבר" / "December 2". */
 export function formatDiscoveryDayHeading(
   month: number,

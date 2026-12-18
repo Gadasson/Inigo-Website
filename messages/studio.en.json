@@ -881,6 +881,7 @@
     "copyLegend": "Message and question",
     "optionUserSees": "What the user will see",
     "optionPractice": "Practice selection",
+    "optionPracticeOpens": "Practice that will open",
     "practicePicker": "Practice target",
     "language": { "he": "Hebrew", "en": "English" },
     "month": {
@@ -981,7 +982,9 @@
       "timer_duration_invalid": "Invalid timer duration"
     },
     "specialTitle": "Special days",
-    "specialLede": "Full-date placements. Publishing content and activating the placement are separate actions.",
+    "specialLede": "One placement per date, with separate Hebrew and English content status. Publishing content and activating the placement are separate actions.",
+    "specialPreviewOtherLanguageOnly": "The placement is active, but this language has no published version. The other language ({language}) may still show the special discovery if it was published there.",
+    "specialPreviewFallsBackAnnual": "No published special version in {language} — the annual discovery will show if available, otherwise nothing.",
     "createSpecial": "Create special day",
     "editSpecial": "Special day",
     "specialCreateLede": "Pick a full date. A new discovery with a draft will be created.",

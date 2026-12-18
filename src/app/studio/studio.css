@@ -3453,36 +3453,94 @@
 
 .studio-dd-options {
   display: grid;
-  gap: 1rem;
+  gap: 1.5rem; /* 24px between choice cards */
 }
 
-.studio-dd-option {
+/*
+ * .studio-root section { padding: 0 } zeros marketing section padding and also
+ * clears .studio-dd-option when it is a <section>. Beat that with equal+later
+ * specificity (section.studio-dd-option) and explicit box model.
+ */
+.studio-root section.studio-dd-option,
+.studio-dd-shell section.studio-dd-option,
+section.studio-dd-option {
   display: grid;
-  gap: 1rem;
-  padding: 1rem;
+  gap: 1.25rem; /* 20px between title and body / groups */
+  padding: 1.5rem; /* 24px laptop */
   border: 1px solid rgba(20, 28, 36, 0.1);
   border-radius: 0.85rem;
   background: rgba(255, 255, 255, 0.72);
+  box-sizing: border-box;
 }
 
 .studio-dd-option__title,
 .studio-dd-preview__heading {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1.1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.studio-dd-option__body {
+  display: grid;
+  gap: 1.5rem; /* 24px between user-sees and practice groups when stacked */
+}
+
+@media (min-width: 52rem) {
+  .studio-dd-option__body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.5rem 1.75rem;
+    align-items: start;
+  }
 }
 
 .studio-dd-option__user,
 .studio-dd-option__practice,
 .studio-dd-target {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.85rem; /* ~14px between fields */
+  min-width: 0;
+}
+
+.studio-dd-page .studio-dd-option .studio-form__field {
+  gap: 0.4rem; /* ~6–8px label → control */
 }
 
 .studio-dd-option__section-label {
   margin: 0;
-  font-size: 0.82rem;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
   color: var(--studio-muted, #5c6570);
+}
+
+.studio-dd-target__timer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem;
+  gap: 0.65rem 0.75rem;
+  align-items: end;
+}
+
+@media (max-width: 40rem) {
+  .studio-root section.studio-dd-option,
+  .studio-dd-shell section.studio-dd-option,
+  section.studio-dd-option {
+    padding: 1.15rem; /* ~18px narrow */
+    gap: 1.1rem;
+  }
+
+  .studio-dd-options {
+    gap: 1.15rem;
+  }
+
+  .studio-dd-option__body {
+    gap: 1.25rem;
+  }
+
+  .studio-dd-target__timer {
+    grid-template-columns: 1fr;
+  }
 }
 
 .studio-dd-day__previews {
@@ -3521,12 +3579,6 @@
 .studio-dd-target__selected {
   font-size: 0.9rem;
   color: var(--studio-muted, #5c6570);
-}
-
-.studio-dd-target__timer {
-  display: grid;
-  grid-template-columns: 1fr 6rem;
-  gap: 0.75rem;
 }
 
 .studio-dd-guided-picker__list {
@@ -3578,10 +3630,6 @@
   }
 
   .studio-dd-state-cards {
-    grid-template-columns: 1fr;
-  }
-
-  .studio-dd-target__timer {
     grid-template-columns: 1fr;
   }
 

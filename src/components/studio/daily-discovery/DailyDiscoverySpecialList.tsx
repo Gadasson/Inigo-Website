@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
@@ -8,19 +8,30 @@ import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import {
   fetchDailyDiscoverySpecials,
   parseDailyDiscoveryApiFailure,
-  type DailyDiscoveryLanguage,
-  type DailyDiscoverySpecialPlacement,
 } from '@/lib/api/studioDailyDiscovery';
-import { canEditDailyDiscovery } from '@/lib/studio/dailyDiscoveryEditor';
+import {
+  canEditDailyDiscovery,
+  mergeBilingualSpecials,
+  specialLanguageContentStatus,
+  type BilingualSpecialRow,
+  type LanguageContentStatus,
+} from '@/lib/studio/dailyDiscoveryEditor';
 import { DAILY_DISCOVERY_HREF, DAILY_DISCOVERY_SPECIAL_HREF } from '@/lib/studio/studioAreas';
+
+function contentStatusBadgeClass(status: LanguageContentStatus): string {
+  if (status === 'published' || status === 'publishedAndDraft') {
+    return 'studio-dd-badge studio-dd-badge--published';
+  }
+  if (status === 'draft') return 'studio-dd-badge studio-dd-badge--draft';
+  return 'studio-dd-badge studio-dd-badge--empty';
+}
 
 export default function DailyDiscoverySpecialList() {
   const t = useTranslations('dailyDiscovery');
   const { getIdToken } = useAuth();
   const { dailyDiscovery } = useStudioAccess();
-  const [language, setLanguage] = useState<DailyDiscoveryLanguage>('he');
   const [status, setStatus] = useState<string>('');
-  const [rows, setRows] = useState<DailyDiscoverySpecialPlacement[]>([]);
+  const [rows, setRows] = useState<BilingualSpecialRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const canEdit = canEditDailyDiscovery(dailyDiscovery);
@@ -32,11 +43,13 @@ export default function DailyDiscoverySpecialList() {
       setError(null);
       try {
         const token = await getIdToken();
-        const response = await fetchDailyDiscoverySpecials(
-          { language, status: status || undefined },
-          token,
-        );
-        if (!cancelled) setRows(response.results);
+        const [heResponse, enResponse] = await Promise.all([
+          fetchDailyDiscoverySpecials({ language: 'he', status: status || undefined }, token),
+          fetchDailyDiscoverySpecials({ language: 'en', status: status || undefined }, token),
+        ]);
+        if (!cancelled) {
+          setRows(mergeBilingualSpecials(heResponse.results, enResponse.results));
+        }
       } catch (err) {
         if (!cancelled) {
           setRows([]);
@@ -49,7 +62,25 @@ export default function DailyDiscoverySpecialList() {
     return () => {
       cancelled = true;
     };
-  }, [language, status, getIdToken]);
+  }, [status, getIdToken]);
+
+  const statusLabel = useMemo(
+    () => (value: LanguageContentStatus) => {
+      switch (value) {
+        case 'noVersion':
+          return t('langStatusNoVersion');
+        case 'draft':
+          return t('badgeDraft');
+        case 'published':
+          return t('badgePublished');
+        case 'publishedAndDraft':
+          return t('langStatusPublishedAndDraft');
+        default:
+          return t('rowUnassigned');
+      }
+    },
+    [t],
+  );
 
   return (
     <main className="studio-workspace">
@@ -82,16 +113,6 @@ export default function DailyDiscoverySpecialList() {
         <div className="studio-dd-toolbar">
           <div className="studio-dd-toolbar__group">
             <label className="studio-form__field studio-dd-toolbar__field">
-              <span>{t('contentLanguage')}</span>
-              <select
-                value={language}
-                onChange={(event) => setLanguage(event.target.value as DailyDiscoveryLanguage)}
-              >
-                <option value="he">{t('language.he')}</option>
-                <option value="en">{t('language.en')}</option>
-              </select>
-            </label>
-            <label className="studio-form__field studio-dd-toolbar__field">
               <span>{t('specialStatusFilter')}</span>
               <select value={status} onChange={(event) => setStatus(event.target.value)}>
                 <option value="">{t('specialStatusAll')}</option>
@@ -117,47 +138,38 @@ export default function DailyDiscoverySpecialList() {
           </div>
         ) : null}
 
-        <ul className="studio-dd-day-list">
-          {rows.map((row) => {
-            const contentPublished = row.published_version != null;
-            const contentDraft = row.draft_version != null;
-            return (
-              <li key={row.id}>
-                <Link
-                  href={`/studio/daily-discovery/special/${row.id}?language=${language}`}
-                  className="studio-dd-day-row"
-                >
-                  <span className="studio-dd-day-row__date">{row.placement_date}</span>
-                  <span className="studio-dd-day-row__message">
-                    {row.label || row.discovery.label || row.discovery.discovery_id}
-                  </span>
-                  <span className="studio-dd-day-row__states">
-                    <span className={`studio-dd-badge studio-dd-badge--${row.status}`}>
-                      {t(`specialStatus.${row.status}`)}
+        {!loading && !error && rows.length > 0 ? (
+          <ul className="studio-dd-day-list">
+            {rows.map((row) => {
+              const heStatus = specialLanguageContentStatus(row.he);
+              const enStatus = specialLanguageContentStatus(row.en);
+              return (
+                <li key={row.id}>
+                  <Link
+                    href={`/studio/daily-discovery/special/${row.id}?language=he`}
+                    className="studio-dd-day-row"
+                  >
+                    <span className="studio-dd-day-row__date">{row.placement_date}</span>
+                    <span className="studio-dd-day-row__message">
+                      {row.label || t('editSpecial')}
                     </span>
-                    {contentPublished ? (
-                      <span className="studio-dd-badge studio-dd-badge--published">
-                        {t('badgePublished')}
+                    <span className="studio-dd-day-row__states">
+                      <span className={`studio-dd-badge studio-dd-badge--${row.status}`}>
+                        {t(`specialStatus.${row.status}`)}
                       </span>
-                    ) : (
-                      <span className="studio-dd-badge studio-dd-badge--missing">
-                        {t('contentNeedsPublish')}
+                      <span className={contentStatusBadgeClass(heStatus)}>
+                        {t('language.he')} · {statusLabel(heStatus)}
                       </span>
-                    )}
-                    {contentDraft ? (
-                      <span className="studio-dd-badge studio-dd-badge--draft">{t('badgeDraft')}</span>
-                    ) : null}
-                    {row.status !== 'active' ? (
-                      <span className="studio-dd-badge studio-dd-badge--empty">
-                        {t('placementNeedsActivate')}
+                      <span className={contentStatusBadgeClass(enStatus)}>
+                        {t('language.en')} · {statusLabel(enStatus)}
                       </span>
-                    ) : null}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
       </div>
     </main>
   );
