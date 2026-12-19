@@ -3,8 +3,10 @@ import {
   GUIDED_SESSIONS_CAPABILITY,
   RECIPES_CAPABILITY,
   hasDailyDiscoveryStudioAccess,
+  hasDailyQuotesStudioAccess,
   hasStudioCapability,
   type DailyDiscoveryStudioAccess,
+  type DailyQuotesStudioAccess,
   type ParsedStudioAccess,
   type StudioCapabilities,
   type StudioCapabilityId,
@@ -14,8 +16,9 @@ import {
  * Known Studio areas. A future area is added here with its capability id.
  * Screens read this list instead of copying permission checks.
  *
- * Daily Discovery is listed separately: it uses Django model perms on
- * `studio_access.daily_discovery`, not a `capabilities` row.
+ * Daily Discovery and Daily Quotes are listed separately: they use Django
+ * model perms on `studio_access.daily_discovery` and `studio_access.daily_quotes`,
+ * not a `capabilities` row.
  */
 export type StudioAreaDefinition = {
   capability: StudioCapabilityId;
@@ -29,6 +32,8 @@ export type StudioAreaDefinition = {
 
 export const DAILY_DISCOVERY_HREF = '/studio/daily-discovery';
 export const DAILY_DISCOVERY_SPECIAL_HREF = '/studio/daily-discovery/special';
+export const DAILY_QUOTES_HREF = '/studio/daily-quotes';
+export const DAILY_QUOTES_NEW_HREF = '/studio/daily-quotes/new';
 
 export type StudioHomeTab = 'create' | 'sessions' | 'challenges' | 'recipes' | 'daily-discovery';
 
@@ -80,7 +85,10 @@ const HOME_TAB_CAPABILITY = {
  */
 export function resolveStudioHomeTab(
   requested: string | null | undefined,
-  access: Pick<ParsedStudioAccess, 'enabled' | 'capabilities' | 'dailyDiscovery'> | null | undefined,
+  access:
+    | Pick<ParsedStudioAccess, 'enabled' | 'capabilities' | 'dailyDiscovery' | 'dailyQuotes'>
+    | null
+    | undefined,
 ): StudioHomeTab {
   if (requested === 'daily-discovery') {
     if (hasDailyDiscoveryStudioAccess(access)) return 'daily-discovery';
@@ -114,14 +122,20 @@ export type StudioHomeView = {
   showRecipeList: boolean;
   showDailyDiscovery: boolean;
   dailyDiscovery: DailyDiscoveryStudioAccess;
+  showDailyQuotes: boolean;
+  dailyQuotes: DailyQuotesStudioAccess;
   showNeutralEmpty: boolean;
 };
 
 /** Home rendering. Unauthorized areas are omitted, not shown as active. */
 export function studioHomeView(
-  access: Pick<ParsedStudioAccess, 'enabled' | 'capabilities' | 'dailyDiscovery'> | null | undefined,
+  access:
+    | Pick<ParsedStudioAccess, 'enabled' | 'capabilities' | 'dailyDiscovery' | 'dailyQuotes'>
+    | null
+    | undefined,
 ): StudioHomeView {
   const emptyDaily = { can_edit: false, can_publish: false };
+  const emptyQuotes = { can_edit: false, can_publish: false };
   if (!access?.enabled) {
     return {
       areas: [],
@@ -130,11 +144,14 @@ export function studioHomeView(
       showRecipeList: false,
       showDailyDiscovery: false,
       dailyDiscovery: emptyDaily,
+      showDailyQuotes: false,
+      dailyQuotes: emptyQuotes,
       showNeutralEmpty: false,
     };
   }
   const areas = areasForCapabilities(access.capabilities);
   const showDailyDiscovery = hasDailyDiscoveryStudioAccess(access);
+  const showDailyQuotes = hasDailyQuotesStudioAccess(access);
   return {
     areas,
     showSessionList: areas.some((area) => area.capability === GUIDED_SESSIONS_CAPABILITY),
@@ -147,6 +164,13 @@ export function studioHomeView(
           can_publish: access.dailyDiscovery.can_publish === true,
         }
       : emptyDaily,
-    showNeutralEmpty: areas.length === 0 && !showDailyDiscovery,
+    showDailyQuotes,
+    dailyQuotes: showDailyQuotes
+      ? {
+          can_edit: access.dailyQuotes.can_edit === true,
+          can_publish: access.dailyQuotes.can_publish === true,
+        }
+      : emptyQuotes,
+    showNeutralEmpty: areas.length === 0 && !showDailyDiscovery && !showDailyQuotes,
   };
 }

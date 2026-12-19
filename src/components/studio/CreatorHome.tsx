@@ -8,6 +8,7 @@ import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import { GUIDED_SESSIONS_CAPABILITY, type StudioCapabilityId } from '@/lib/api/studioBootstrap';
 import {
   DAILY_DISCOVERY_HREF,
+  DAILY_QUOTES_HREF,
   studioHomeView,
   resolveStudioHomeTab,
   type StudioHomeTab,
@@ -44,6 +45,25 @@ function DailyDiscoveryIcon({ className }: IconProps) {
   );
 }
 
+function DailyQuotesIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M7.2 8.4c0-1.7 1.5-3 3.4-3h2.8c1.9 0 3.4 1.3 3.4 3 0 1.5-1.2 2.7-2.8 3l-2.6.6c-.7.2-1.2.7-1.2 1.4v.4"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+      <path
+        d="M16.8 15.6c0 1.7-1.5 3-3.4 3h-2.8c-1.9 0-3.4-1.3-3.4-3 0-1.5 1.2-2.7 2.8-3l2.6-.6c.7-.2 1.2-.7 1.2-1.4v-.4"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 const AREA_ICONS: Partial<Record<StudioCapabilityId, ComponentType<IconProps>>> = {
   [GUIDED_SESSIONS_CAPABILITY]: GuidedSessionIcon,
 };
@@ -53,12 +73,13 @@ export default function CreatorHome() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const t = useTranslations();
-  const { enabled, capabilities, dailyDiscovery } = useStudioAccess();
-  const home = studioHomeView({ enabled, capabilities, dailyDiscovery });
+  const { enabled, capabilities, dailyDiscovery, dailyQuotes } = useStudioAccess();
+  const home = studioHomeView({ enabled, capabilities, dailyDiscovery, dailyQuotes });
   const visibleTab: StudioHomeTab = resolveStudioHomeTab(searchParams.get('tab'), {
     enabled,
     capabilities,
     dailyDiscovery,
+    dailyQuotes,
   });
   const sessionsTabVisible = home.showSessionList;
   const challengesTabVisible = home.showChallengeList;
@@ -229,6 +250,29 @@ export default function CreatorHome() {
                         <p className="studio-card__desc">{t('create.dailyDiscoveryDesc')}</p>
                         <span className="studio-card__cta">
                           {t('create.dailyDiscoveryAction')}
+                          <span className="studio-card__cta-arrow" aria-hidden>
+                            →
+                          </span>
+                        </span>
+                      </div>
+                    </article>
+                  </Link>
+                </li>
+              ) : null}
+              {home.showDailyQuotes ? (
+                <li key="daily-quotes">
+                  <Link href={DAILY_QUOTES_HREF} className="studio-card-link">
+                    <article className="studio-card studio-card--active">
+                      <div className="studio-card__icon-wrap" aria-hidden>
+                        <DailyQuotesIcon className="studio-card__icon" />
+                      </div>
+                      <div className="studio-card__body">
+                        <div className="studio-card__heading-row">
+                          <h3 className="studio-card__title">{t('create.dailyQuotesTitle')}</h3>
+                        </div>
+                        <p className="studio-card__desc">{t('create.dailyQuotesDesc')}</p>
+                        <span className="studio-card__cta">
+                          {t('create.dailyQuotesAction')}
                           <span className="studio-card__cta-arrow" aria-hidden>
                             →
                           </span>

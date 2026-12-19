@@ -50,6 +50,10 @@ function granted(
       can_publish: false,
       ...dailyDiscovery,
     },
+    dailyQuotes: {
+      can_edit: false,
+      can_publish: false,
+    },
   };
 }
 
