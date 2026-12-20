@@ -110,6 +110,22 @@ export function guidedSessionMediaUrl(
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+/**
+ * Browser-safe cover URL for Studio previews.
+ * Studio uploads keep the original object private; the display derivative is public.
+ * Prefer the display URL whenever the server has stored one, including during a
+ * later replacement, so the previous public cover stays visible.
+ */
+export function guidedSessionCoverPreviewUrl(
+  session: StudioGuidedSession,
+): string | null {
+  const display = session.thumbnail_display_url;
+  if (typeof display === 'string' && display.trim()) {
+    return display.trim();
+  }
+  return guidedSessionMediaUrl(session, 'thumbnail');
+}
+
 export function guidedSessionMediaFileName(
   session: StudioGuidedSession,
   role: GuidedSessionMediaRole,

@@ -12,6 +12,7 @@ import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
 import {
   getVideoOptimizationDisplayStatus,
   guidedSessionCanonicalVideoUrl,
+  guidedSessionCoverPreviewUrl,
   guidedSessionMediaUrl,
   hasGuidedSessionAudio,
   hasGuidedSessionCover,
@@ -53,7 +54,7 @@ export default function GuidedSessionPreviewSection({ session, form }: Props) {
   const to = useTranslations('options');
   const ts = useTranslations('status');
 
-  const coverUrl = guidedSessionMediaUrl(session, 'thumbnail');
+  const coverUrl = guidedSessionCoverPreviewUrl(session);
   const audioUrl = guidedSessionMediaUrl(session, 'audio');
   /** Canonical optimized URL only — never the temporary `.source.` upload. */
   const videoUrl = guidedSessionCanonicalVideoUrl(session);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { resolveCoverImagePreview } from '@/lib/studio/coverImagePreview';
 import {
+  guidedSessionCoverPreviewUrl,
   hasGuidedSessionCover,
   isGuidedSessionCoverReady,
   isGuidedSessionMediaBlockingPublish,
@@ -79,6 +80,34 @@ describe('resolveCoverImagePreview', () => {
     });
     assert.equal(preview.kind, 'persisted');
     assert.equal(preview.src, 'https://example.com/ready.jpg');
+  });
+});
+
+describe('guidedSessionCoverPreviewUrl', () => {
+  it('prefers the public display derivative over the private original', () => {
+    assert.equal(
+      guidedSessionCoverPreviewUrl(
+        baseSession({
+          thumbnail_url:
+            'https://storage.googleapis.com/bucket/guided-sessions/thumbnails/session-test.png',
+          thumbnail_display_url:
+            'https://storage.googleapis.com/bucket/guided-sessions/thumbnails/session-test.display.abc.jpg',
+        }),
+      ),
+      'https://storage.googleapis.com/bucket/guided-sessions/thumbnails/session-test.display.abc.jpg',
+    );
+  });
+
+  it('falls back to the original cover when no display derivative exists', () => {
+    assert.equal(
+      guidedSessionCoverPreviewUrl(
+        baseSession({
+          thumbnail_url: 'https://cdn.example/legacy-cover.jpg',
+          thumbnail_display_url: null,
+        }),
+      ),
+      'https://cdn.example/legacy-cover.jpg',
+    );
   });
 });
 

@@ -6,6 +6,7 @@ import {
   type GuidedSessionMediaSlotConfig,
   getVideoOptimizationDisplayStatus,
   guidedSessionCanonicalVideoUrl,
+  guidedSessionCoverPreviewUrl,
   guidedSessionMediaFileName,
   guidedSessionMediaUrl,
   hasGuidedSessionPrimaryMediaConflict,
@@ -174,6 +175,8 @@ export default function GuidedSessionMediaSlot({
   const videoOptStatus =
     slot.role === 'video' ? getVideoOptimizationDisplayStatus(session) : null;
   const attachedUrl = guidedSessionMediaUrl(session, slot.role);
+  const coverPreviewUrl =
+    slot.role === 'thumbnail' ? guidedSessionCoverPreviewUrl(session) : attachedUrl;
   const playableVideoUrl =
     slot.role === 'video' ? guidedSessionCanonicalVideoUrl(session) : null;
   const attachedName = guidedSessionMediaFileName(session, slot.role);
@@ -192,7 +195,7 @@ export default function GuidedSessionMediaSlot({
   const coverPreview =
     slot.role === 'thumbnail'
       ? resolveCoverImagePreview({
-          persistedUrl: attachedUrl,
+          persistedUrl: coverPreviewUrl,
           localObjectUrl,
           hasPendingAttach,
           isUploading: phase === 'uploading',

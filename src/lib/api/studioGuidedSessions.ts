@@ -88,7 +88,7 @@ export type StudioGuidedSession = {
   /** Suitable invitation windows; omit/null treated as anytime by clients. */
   time_suitability?: TimeSuitabilityValue[] | null;
   thumbnail_url?: string | null;
-  /** Canonical display derivative; prefer when optimization is ready. */
+  /** Public display derivative. Studio previews should prefer this over thumbnail_url. */
   thumbnail_display_url?: string | null;
   thumbnail_optimization_status?: 'pending' | 'processing' | 'ready' | 'failed' | null;
   audio_url?: string | null;
