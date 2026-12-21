@@ -13,6 +13,7 @@ import {
 } from '@/lib/studio/guidedSessionCapabilities';
 import {
   buildGuidedSessionPatch,
+  createDefaultGuidedSessionForm,
   sessionToEditorForm,
   type GuidedSessionEditorForm,
 } from '@/lib/studio/guidedSessionEditorForm';
@@ -34,6 +35,7 @@ import he from '../../../messages/studio.he.json';
 
 function form(overrides: Partial<GuidedSessionEditorForm> = {}): GuidedSessionEditorForm {
   return {
+    ...createDefaultGuidedSessionForm('Ada'),
     title: 'Morning breath',
     description: 'A soft morning practice.',
     durationMm: '10',

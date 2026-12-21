@@ -19,7 +19,9 @@ export type CreateGuidedSessionDraftPayload = {
   sound_gender: string;
   access_tier: string;
   tags: string[];
-  sub_category_codes: string[];
+  sub_category_codes?: string[];
+  /** Additive authoring contract. Omit on older servers. */
+  library_topic_codes?: string[];
   /** Optional for older servers; preferred create default is ['anytime']. */
   time_suitability?: TimeSuitabilityValue[];
 };
@@ -85,6 +87,10 @@ export type StudioGuidedSession = {
   access_tier?: string;
   tags?: string[];
   sub_categories?: string[];
+  /** Public library topics. Absent on older servers — do not treat as []. */
+  library_topic_codes?: string[];
+  /** Hidden internal classifications. Read-only in Studio. */
+  internal_classification_codes?: string[];
   /** Suitable invitation windows; omit/null treated as anytime by clients. */
   time_suitability?: TimeSuitabilityValue[] | null;
   thumbnail_url?: string | null;
@@ -136,6 +142,7 @@ export type UpdateGuidedSessionDraftPayload = Partial<{
   access_tier: string;
   tags: string[];
   sub_category_codes?: string[];
+  library_topic_codes?: string[];
   time_suitability: TimeSuitabilityValue[];
   practice_start_audio_seconds: number | null;
   practice_start_video_seconds: number | null;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -10,11 +10,20 @@ import { generateSessionId } from '@/lib/studio/generateSessionId';
 import { isValidEstimatedDurationMmSs, mmSsToDurationString } from '@/lib/studio/formatDuration';
 import { parseStudioApiError, getStudioApiFieldErrors } from '@/lib/studio/parseStudioApiError';
 import {
+  applyAuthoringTaxonomyToForm,
   createDefaultGuidedSessionForm,
+  guidedSessionTaxonomyIsComplete,
   parseTagsText,
   type GuidedSessionEditorForm,
 } from '@/lib/studio/guidedSessionEditorForm';
-import { buildGuidedSessionTaxonomyPayload, applyPracticeSelectionToForm } from '@/lib/studio/guidedSessionTaxonomy';
+import {
+  applyPracticeSelectionToForm,
+  applyPrimaryCategorySelectionToForm,
+  buildGuidedSessionTaxonomyPayload,
+  buildLibraryTopicCreateFields,
+  getLibraryTopicsForPractice,
+  toggleLibraryTopic,
+} from '@/lib/studio/guidedSessionTaxonomy';
 import { GUIDED_SESSION_CREATE_DEFAULTS } from '@/lib/studio/guidedSessionOptions';
 import { normalizeTimeSuitability, type TimeSuitabilityValue } from '@/lib/studio/timeSuitability';
 import { useGuidedSessionTaxonomy } from '@/hooks/useGuidedSessionTaxonomy';
@@ -40,7 +49,7 @@ function applyTaxonomyDefaults(
   return {
     ...form,
     practice: form.practice || practiceCode || '',
-    focus: form.focus || focusCode || '',
+    focus: form.usesLibraryTopics ? form.focus : form.focus || focusCode || '',
   };
 }
 
@@ -54,6 +63,7 @@ export default function CreateGuidedSessionForm() {
   const [form, setForm] = useState<GuidedSessionEditorForm>(() =>
     createDefaultGuidedSessionForm(),
   );
+  const topicMemoryRef = useRef<Record<string, string[]>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [timeSuitabilityError, setTimeSuitabilityError] = useState<string | null>(null);
@@ -74,13 +84,14 @@ export default function CreateGuidedSessionForm() {
   useEffect(() => {
     if (!taxonomy?.practices[0]) return;
     const firstPractice = taxonomy.practices[0];
-    setForm((prev) =>
-      applyTaxonomyDefaults(
-        prev,
+    setForm((prev) => {
+      const withTaxonomy = applyAuthoringTaxonomyToForm(prev, null, taxonomy);
+      return applyTaxonomyDefaults(
+        withTaxonomy,
         firstPractice.code,
-        firstPractice.subCategories[0]?.code,
-      ),
-    );
+        withTaxonomy.usesLibraryTopics ? undefined : firstPractice.subCategories[0]?.code,
+      );
+    });
   }, [taxonomy]);
 
   const onChange = (
@@ -89,9 +100,31 @@ export default function CreateGuidedSessionForm() {
     const { name, value } = e.target;
     setForm((prev) => {
       if (name === 'practice') {
+        if (prev.usesLibraryTopics) {
+          topicMemoryRef.current[prev.practice] = prev.libraryTopics;
+          return applyPrimaryCategorySelectionToForm(
+            prev,
+            value,
+            taxonomy,
+            topicMemoryRef.current[value],
+          );
+        }
         return applyPracticeSelectionToForm(prev, value, taxonomy);
       }
       return { ...prev, [name]: value };
+    });
+  };
+
+  const onLibraryTopicToggle = (code: string) => {
+    setForm((prev) => {
+      const available = getLibraryTopicsForPractice(taxonomy, prev.practice);
+      const libraryTopics = toggleLibraryTopic(prev.libraryTopics, code, available);
+      topicMemoryRef.current[prev.practice] = libraryTopics;
+      return {
+        ...prev,
+        libraryTopics,
+        libraryTopicsKnown: true,
+      };
     });
   };
 
@@ -109,8 +142,10 @@ export default function CreateGuidedSessionForm() {
     if (!isValidEstimatedDurationMmSs(form.durationMm, form.durationSs)) {
       return tv('duration');
     }
-    if (!form.practice.trim()) return tv('practice');
-    if (!form.focus.trim()) return tv('focus');
+    if (!form.practice.trim()) {
+      return form.usesLibraryTopics ? tv('primaryCategory') : tv('practice');
+    }
+    if (!guidedSessionTaxonomyIsComplete(form)) return tv('focus');
     if (form.instructor.trim().length < 1) return tv('instructor');
     if (form.environment.trim().length < 1) return tv('environment');
     if (form.backgroundMusic.trim().length < 1) return tv('backgroundMusic');
@@ -134,7 +169,12 @@ export default function CreateGuidedSessionForm() {
       const token = await getIdToken();
       const sessionId = generateSessionId(form.title.trim());
       const musicCreator = form.backgroundMusicCreator.trim();
-      const taxonomyPayload = buildGuidedSessionTaxonomyPayload(form.practice, form.focus);
+      const libraryTopicFields = form.usesLibraryTopics
+        ? buildLibraryTopicCreateFields(form.practice, form.libraryTopics)
+        : null;
+      const legacyTaxonomyFields = form.usesLibraryTopics
+        ? null
+        : buildGuidedSessionTaxonomyPayload(form.practice, form.focus);
 
       const draft = await createGuidedSessionDraft(
         {
@@ -143,8 +183,9 @@ export default function CreateGuidedSessionForm() {
           description: form.description.trim(),
           duration: mmSsToDurationString(Number(form.durationMm), Number(form.durationSs)),
           difficulty: form.difficulty,
-          category: taxonomyPayload.category,
-          primary_category: taxonomyPayload.primary_category,
+          category: libraryTopicFields?.category ?? legacyTaxonomyFields!.category,
+          primary_category:
+            libraryTopicFields?.primary_category ?? legacyTaxonomyFields!.primary_category,
           instructor: form.instructor.trim(),
           environment: form.environment.trim(),
           background_music: form.backgroundMusic.trim(),
@@ -153,7 +194,9 @@ export default function CreateGuidedSessionForm() {
           sound_gender: form.soundGender,
           access_tier: GUIDED_SESSION_CREATE_DEFAULTS.access_tier,
           tags: parseTagsText(form.tagsText),
-          sub_category_codes: taxonomyPayload.sub_category_codes,
+          ...(libraryTopicFields
+            ? { library_topic_codes: libraryTopicFields.library_topic_codes }
+            : { sub_category_codes: legacyTaxonomyFields!.sub_category_codes }),
           time_suitability: normalizeTimeSuitability(form.timeSuitability),
         },
         token,
@@ -232,6 +275,7 @@ export default function CreateGuidedSessionForm() {
           timeSuitabilityError={timeSuitabilityError}
           onChange={onChange}
           onTimeSuitabilityChange={onTimeSuitabilityChange}
+          onLibraryTopicToggle={onLibraryTopicToggle}
         />
 
         {error ? (

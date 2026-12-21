@@ -13,6 +13,7 @@ import {
 import { StudioApiError } from '@/lib/api/studioApiClient';
 import { getStudioApiFieldErrors, getStudioApiErrorCode, parseStudioApiError } from '@/lib/studio/parseStudioApiError';
 import {
+  applyAuthoringTaxonomyToForm,
   buildGuidedSessionPatch,
   sessionToEditorForm,
   type GuidedSessionEditorForm,
@@ -47,7 +48,12 @@ import {
   liveAutosaveDecision,
   livePatchPayloadKey,
 } from '@/lib/studio/liveGuidedSessionPatch';
-import { applyPracticeSelectionToForm } from '@/lib/studio/guidedSessionTaxonomy';
+import {
+  applyPracticeSelectionToForm,
+  applyPrimaryCategorySelectionToForm,
+  getLibraryTopicsForPractice,
+  toggleLibraryTopic,
+} from '@/lib/studio/guidedSessionTaxonomy';
 import GuidedSessionFormFields from '@/components/studio/GuidedSessionFormFields';
 import CreatorWorkspace from '@/components/studio/workspace/CreatorWorkspace';
 import WorkspaceOverview from '@/components/studio/workspace/WorkspaceOverview';
@@ -95,12 +101,15 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   const t = useTranslations('editor');
   const ts = useTranslations('status');
   const tSessions = useTranslations('sessions');
+  const tf = useTranslations('fields');
   const { taxonomy, loading: taxonomyLoading, error: taxonomyError } =
     useGuidedSessionTaxonomy();
   const [session, setSession] = useState<StudioGuidedSession | null>(null);
   const [form, setForm] = useState<GuidedSessionEditorForm | null>(null);
   const [baseline, setBaseline] = useState<GuidedSessionEditorForm | null>(null);
   const baselineRef = useRef<GuidedSessionEditorForm | null>(null);
+  const topicMemoryRef = useRef<Record<string, string[]>>({});
+  const hydratedTaxonomyKeyRef = useRef<string | null>(null);
   const [status, setStatus] = useState<string>('draft');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -200,7 +209,11 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   });
 
   const onSessionPublished = useCallback((updated: StudioGuidedSession) => {
-    const nextForm = sessionToEditorForm(updated);
+    const nextForm = applyAuthoringTaxonomyToForm(
+      sessionToEditorForm(updated),
+      updated,
+      taxonomy,
+    );
     setSession(updated);
     setStatus(updated.status);
     setForm(nextForm);
@@ -209,7 +222,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     setSaveState('idle');
     setSaveError(null);
     setTimeSuitabilityError(null);
-  }, []);
+  }, [taxonomy]);
 
   useEffect(() => {
     baselineRef.current = baseline;
@@ -232,6 +245,10 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
         if (cancelled) return;
 
         const initial = sessionToEditorForm(data);
+        hydratedTaxonomyKeyRef.current = null;
+        topicMemoryRef.current = initial.practice
+          ? { [initial.practice]: initial.libraryTopics }
+          : {};
         setSession(data);
         setStatus(data.status);
         setForm(initial);
@@ -257,6 +274,23 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   }, [sessionId, getIdToken]);
 
   useEffect(() => {
+    if (!session || !taxonomy) return;
+    const key = `${session.id}:${taxonomy.libraryTopicsSupported ? 'v2' : 'legacy'}`;
+    if (hydratedTaxonomyKeyRef.current === key) return;
+    hydratedTaxonomyKeyRef.current = key;
+    setForm((prev) => (prev ? applyAuthoringTaxonomyToForm(prev, session, taxonomy) : prev));
+    setBaseline((prev) => {
+      if (!prev) return prev;
+      const next = applyAuthoringTaxonomyToForm(prev, session, taxonomy);
+      baselineRef.current = next;
+      if (next.practice) {
+        topicMemoryRef.current[next.practice] = next.libraryTopics;
+      }
+      return next;
+    });
+  }, [session, taxonomy]);
+
+  useEffect(() => {
     if (searchParams.get('welcome') !== '1') {
       setWelcomeVisible(false);
       return;
@@ -274,7 +308,17 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
         if (!prev) return prev;
         const next =
           name === 'practice'
-            ? applyPracticeSelectionToForm(prev, value, taxonomy)
+            ? prev.usesLibraryTopics
+              ? (() => {
+                  topicMemoryRef.current[prev.practice] = prev.libraryTopics;
+                  return applyPrimaryCategorySelectionToForm(
+                    prev,
+                    value,
+                    taxonomy,
+                    topicMemoryRef.current[value],
+                  );
+                })()
+              : applyPracticeSelectionToForm(prev, value, taxonomy)
             : { ...prev, [name]: value };
         return next;
       });
@@ -284,6 +328,27 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
       }
     },
     [saveState, taxonomy, canEditDraft],
+  );
+
+  const onLibraryTopicToggle = useCallback(
+    (code: string) => {
+      setForm((prev) => {
+        if (!prev) return prev;
+        const available = getLibraryTopicsForPractice(taxonomy, prev.practice);
+        const libraryTopics = toggleLibraryTopic(prev.libraryTopics, code, available);
+        topicMemoryRef.current[prev.practice] = libraryTopics;
+        return {
+          ...prev,
+          libraryTopics,
+          libraryTopicsKnown: true,
+        };
+      });
+      setSaveError(null);
+      if (saveState === 'saved' || saveState === 'error') {
+        setSaveState('idle');
+      }
+    },
+    [saveState, taxonomy],
   );
 
   const onTimeSuitabilityChange = useCallback(
@@ -337,12 +402,19 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
       try {
         const token = await getIdToken();
         const updated = await updateGuidedSessionDraft(sessionId, pendingPatch, token);
-        const nextBaseline = sessionToEditorForm(updated);
+        const nextBaseline = applyAuthoringTaxonomyToForm(
+          sessionToEditorForm(updated),
+          updated,
+          taxonomy,
+        );
         baselineRef.current = nextBaseline;
         blockedLivePatchRef.current = null;
         setBaseline(nextBaseline);
         setSession(updated);
         setStatus(updated.status);
+        if (nextBaseline.practice) {
+          topicMemoryRef.current[nextBaseline.practice] = nextBaseline.libraryTopics;
+        }
         if (pendingPatch.time_suitability) {
           setForm((prev) =>
             prev
@@ -361,7 +433,11 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           try {
             const token = await getIdToken();
             const fresh = await getGuidedSession(sessionId, token);
-            const reconciled = sessionToEditorForm(fresh);
+            const reconciled = applyAuthoringTaxonomyToForm(
+              sessionToEditorForm(fresh),
+              fresh,
+              taxonomy,
+            );
             baselineRef.current = reconciled;
             blockedLivePatchRef.current = null;
             setBaseline(reconciled);
@@ -386,7 +462,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     }, AUTOSAVE_MS);
 
     return () => window.clearTimeout(timer);
-  }, [form, baseline, isReady, saveMode, sessionId, getIdToken, t]);
+  }, [form, baseline, isReady, saveMode, sessionId, getIdToken, t, taxonomy]);
 
   const sessionPhase = studioSessionPhase(
     session ? { status: session.status, is_available: session.is_available } : { status },
@@ -505,8 +581,18 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
             disabled={!canEditDraft && !canEditLiveMetadata}
             isFieldDisabled={(field) => isGuidedSessionFieldDisabled(field, capabilities)}
             timeSuitabilityError={timeSuitabilityError}
+            categoryChangeNotice={
+              form.usesLibraryTopics &&
+              baseline &&
+              form.practice !== baseline.practice &&
+              (baseline.libraryTopics.length > 0 ||
+                baseline.internalClassificationCodes.length > 0)
+                ? tf('categoryChangeNotice')
+                : null
+            }
             onChange={onFieldChange}
             onTimeSuitabilityChange={onTimeSuitabilityChange}
+            onLibraryTopicToggle={onLibraryTopicToggle}
           />
         </section>
       ) : null}

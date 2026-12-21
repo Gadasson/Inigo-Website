@@ -7,7 +7,13 @@ import {
   mmSsToDurationString,
   parseApiDurationToMmSsParts,
 } from '@/lib/studio/formatDuration';
-import { buildGuidedSessionTaxonomyPayload } from '@/lib/studio/guidedSessionTaxonomy';
+import {
+  buildGuidedSessionTaxonomyPayload,
+  libraryTopicsEqual,
+  libraryTopicsFromSession,
+  uniqueCodes,
+  type GuidedSessionTaxonomy,
+} from '@/lib/studio/guidedSessionTaxonomy';
 import { GUIDED_SESSION_CREATE_DEFAULTS } from '@/lib/studio/guidedSessionOptions';
 import {
   normalizeTimeSuitability,
@@ -25,6 +31,13 @@ export type GuidedSessionEditorForm = {
   difficulty: string;
   practice: string;
   focus: string;
+  libraryTopics: string[];
+  /** True when the session payload included library_topic_codes. */
+  libraryTopicsKnown: boolean;
+  /** True when the current taxonomy uses the additive library-topic contract. */
+  usesLibraryTopics: boolean;
+  /** Hidden classifications kept for compatibility; never edited in the new UI. */
+  internalClassificationCodes: string[];
   instructor: string;
   environment: string;
   backgroundMusic: string;
@@ -53,6 +66,13 @@ function sessionFocusCode(session: StudioGuidedSession): string {
   return '';
 }
 
+function sessionInternalCodes(session: StudioGuidedSession): string[] {
+  if (Array.isArray(session.internal_classification_codes)) {
+    return uniqueCodes(session.internal_classification_codes);
+  }
+  return uniqueCodes(session.sub_categories ?? []);
+}
+
 export function createDefaultGuidedSessionForm(
   instructor = 'Creator',
 ): GuidedSessionEditorForm {
@@ -66,6 +86,10 @@ export function createDefaultGuidedSessionForm(
     difficulty: 'beginner',
     practice: '',
     focus: '',
+    libraryTopics: [],
+    libraryTopicsKnown: false,
+    usesLibraryTopics: false,
+    internalClassificationCodes: [],
     instructor,
     environment: GUIDED_SESSION_CREATE_DEFAULTS.environment,
     backgroundMusic: GUIDED_SESSION_CREATE_DEFAULTS.background_music,
@@ -80,6 +104,7 @@ export function createDefaultGuidedSessionForm(
 
 export function sessionToEditorForm(session: StudioGuidedSession): GuidedSessionEditorForm {
   const durationParts = parseApiDurationToMmSsParts(session.duration);
+  const topics = libraryTopicsFromSession(session, null);
 
   return {
     title: session.title ?? '',
@@ -91,6 +116,10 @@ export function sessionToEditorForm(session: StudioGuidedSession): GuidedSession
     difficulty: session.difficulty ?? 'beginner',
     practice: session.primary_category ?? '',
     focus: sessionFocusCode(session),
+    libraryTopics: topics.topics,
+    libraryTopicsKnown: topics.known,
+    usesLibraryTopics: topics.known,
+    internalClassificationCodes: sessionInternalCodes(session),
     instructor: session.instructor ?? '',
     environment: session.environment ?? GUIDED_SESSION_CREATE_DEFAULTS.environment,
     backgroundMusic: session.background_music ?? GUIDED_SESSION_CREATE_DEFAULTS.background_music,
@@ -98,6 +127,44 @@ export function sessionToEditorForm(session: StudioGuidedSession): GuidedSession
     accessTier: session.access_tier ?? GUIDED_SESSION_CREATE_DEFAULTS.access_tier,
     tagsText: tagsToText(session.tags),
     timeSuitability: normalizeTimeSuitability(session.time_suitability),
+  };
+}
+
+/** Align a loaded form with the current taxonomy without treating missing topics as empty. */
+export function applyAuthoringTaxonomyToForm(
+  form: GuidedSessionEditorForm,
+  session: StudioGuidedSession | null,
+  taxonomy: GuidedSessionTaxonomy | null,
+): GuidedSessionEditorForm {
+  const usesLibraryTopics = Boolean(taxonomy?.libraryTopicsSupported);
+  if (!usesLibraryTopics) {
+    return {
+      ...form,
+      usesLibraryTopics: false,
+    };
+  }
+
+  if (form.libraryTopicsKnown || !session) {
+    return {
+      ...form,
+      usesLibraryTopics: true,
+      libraryTopicsKnown: form.libraryTopicsKnown || !session,
+    };
+  }
+
+  const derived = libraryTopicsFromSession(session, taxonomy);
+  return {
+    ...form,
+    usesLibraryTopics: true,
+    libraryTopics: derived.topics,
+    libraryTopicsKnown: derived.known,
+    internalClassificationCodes: Array.isArray(session.internal_classification_codes)
+      ? uniqueCodes(session.internal_classification_codes)
+      : uniqueCodes(
+          (session.sub_categories ?? []).filter(
+            (code) => !derived.topics.includes(code),
+          ),
+        ),
   };
 }
 
@@ -112,7 +179,19 @@ function taxonomyChanged(
   form: GuidedSessionEditorForm,
   baseline: GuidedSessionEditorForm,
 ): boolean {
+  if (form.usesLibraryTopics || baseline.usesLibraryTopics) {
+    return (
+      form.practice !== baseline.practice ||
+      !libraryTopicsEqual(form.libraryTopics, baseline.libraryTopics)
+    );
+  }
   return form.practice !== baseline.practice || form.focus !== baseline.focus;
+}
+
+export function guidedSessionTaxonomyIsComplete(form: GuidedSessionEditorForm): boolean {
+  if (!form.practice.trim()) return false;
+  if (form.usesLibraryTopics) return true;
+  return form.focus.trim().length >= 1;
 }
 
 export function buildGuidedSessionPatch(
@@ -138,10 +217,21 @@ export function buildGuidedSessionPatch(
   if (form.soundGender !== baseline.soundGender) patch.sound_gender = form.soundGender;
   if (form.difficulty !== baseline.difficulty) patch.difficulty = form.difficulty;
   if (taxonomyChanged(form, baseline)) {
-    const taxonomyPayload = buildGuidedSessionTaxonomyPayload(form.practice, form.focus);
-    patch.primary_category = taxonomyPayload.primary_category;
-    patch.sub_category_codes = taxonomyPayload.sub_category_codes;
-    patch.category = taxonomyPayload.category;
+    if (form.usesLibraryTopics) {
+      const practiceChanged = form.practice !== baseline.practice;
+      const topicsChanged = !libraryTopicsEqual(form.libraryTopics, baseline.libraryTopics);
+      if (practiceChanged) {
+        patch.primary_category = form.practice.trim();
+      }
+      if (topicsChanged || (practiceChanged && form.libraryTopicsKnown)) {
+        patch.library_topic_codes = uniqueCodes(form.libraryTopics);
+      }
+    } else {
+      const taxonomyPayload = buildGuidedSessionTaxonomyPayload(form.practice, form.focus);
+      patch.primary_category = taxonomyPayload.primary_category;
+      patch.sub_category_codes = taxonomyPayload.sub_category_codes;
+      patch.category = taxonomyPayload.category;
+    }
   }
   if (form.instructor.trim() !== baseline.instructor.trim()) {
     patch.instructor = form.instructor.trim();

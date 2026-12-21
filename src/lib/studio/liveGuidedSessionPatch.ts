@@ -3,7 +3,11 @@ import {
   parseTagsText,
   type GuidedSessionEditorForm,
 } from '@/lib/studio/guidedSessionEditorForm';
-import { buildGuidedSessionTaxonomyPayload } from '@/lib/studio/guidedSessionTaxonomy';
+import {
+  buildGuidedSessionTaxonomyPayload,
+  libraryTopicsEqual,
+  uniqueCodes,
+} from '@/lib/studio/guidedSessionTaxonomy';
 import {
   normalizeTimeSuitability,
   timeSuitabilityEqual,
@@ -27,6 +31,7 @@ export type LiveGuidedSessionPatch = Partial<{
   sound_gender: string;
   time_suitability: TimeSuitabilityValue[];
   sub_category_codes: string[];
+  library_topic_codes: string[];
   practice_start_audio_seconds: number | null;
   practice_start_video_seconds: number | null;
 }>;
@@ -76,16 +81,22 @@ export function buildLiveGuidedSessionPatch(
     patch.time_suitability = nextSuitability;
   }
 
-  const nextTaxonomy = buildGuidedSessionTaxonomyPayload(form.practice, form.focus);
-  const baseTaxonomy = buildGuidedSessionTaxonomyPayload(baseline.practice, baseline.focus);
-  if (
-    JSON.stringify(nextTaxonomy.sub_category_codes) !==
-    JSON.stringify(baseTaxonomy.sub_category_codes)
-  ) {
-    patch.sub_category_codes = nextTaxonomy.sub_category_codes;
-  }
-  if (nextTaxonomy.category !== baseTaxonomy.category) {
-    patch.category = nextTaxonomy.category;
+  if (form.usesLibraryTopics) {
+    if (!libraryTopicsEqual(form.libraryTopics, baseline.libraryTopics)) {
+      patch.library_topic_codes = uniqueCodes(form.libraryTopics);
+    }
+  } else {
+    const nextTaxonomy = buildGuidedSessionTaxonomyPayload(form.practice, form.focus);
+    const baseTaxonomy = buildGuidedSessionTaxonomyPayload(baseline.practice, baseline.focus);
+    if (
+      JSON.stringify(nextTaxonomy.sub_category_codes) !==
+      JSON.stringify(baseTaxonomy.sub_category_codes)
+    ) {
+      patch.sub_category_codes = nextTaxonomy.sub_category_codes;
+    }
+    if (nextTaxonomy.category !== baseTaxonomy.category) {
+      patch.category = nextTaxonomy.category;
+    }
   }
 
   return patch;

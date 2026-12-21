@@ -5,7 +5,10 @@ export const GUIDED_SESSION_FIELD_HINTS = {
   voice: 'Preferred voice style for guided audio, when recorded.',
   difficulty: 'Helps people choose a session that matches their experience.',
   practice: 'The practice type — meditation, breathing, yoga, and so on. Used for browsing.',
+  primaryCategory: 'The main library category for this session.',
   focus: 'The emotional theme or intention — how the session feels in the library.',
+  libraryTopics:
+    'Topics help people discover your practice in the Guided library.',
   instructor: 'The name shown as the guide for this session.',
   environment: 'The setting or atmosphere — e.g. indoor, outdoor, nature.',
   backgroundMusic: 'The mood or style of background sound — e.g. ambient, silence.',

@@ -1,11 +1,16 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { GuidedSessionEditorForm } from '@/lib/studio/guidedSessionEditorForm';
 import type { GuidedSessionFormFieldId } from '@/lib/studio/guidedSessionCapabilities';
 import type { GuidedSessionDurationMediaSource } from '@/lib/studio/guidedSessionDuration';
 import type { GuidedSessionTaxonomy } from '@/lib/studio/guidedSessionTaxonomy';
-import { getFocusOptionsForPractice } from '@/lib/studio/guidedSessionTaxonomy';
+import {
+  getFocusOptionsForPractice,
+  getLibraryTopicsForPractice,
+} from '@/lib/studio/guidedSessionTaxonomy';
+import { localizePrimaryCategoryLabel } from '@/lib/studio/guidedSessionTaxonomyLabels';
+import GuidedSessionLibraryTopicsField from '@/components/studio/GuidedSessionLibraryTopicsField';
 import {
   GUIDED_SESSION_DIFFICULTIES,
   GUIDED_SESSION_LANGUAGES,
@@ -28,10 +33,12 @@ type Props = {
   isFieldDisabled?: (field: GuidedSessionFormFieldId) => boolean;
   simplified?: boolean;
   timeSuitabilityError?: string | null;
+  categoryChangeNotice?: string | null;
   onChange: (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>,
   ) => void;
   onTimeSuitabilityChange: (next: TimeSuitabilityValue[]) => void;
+  onLibraryTopicToggle?: (code: string) => void;
 };
 
 const LANGUAGE_LABEL_KEYS: Record<string, string> = {
@@ -80,20 +87,26 @@ export default function GuidedSessionFormFields({
   isFieldDisabled,
   simplified = false,
   timeSuitabilityError = null,
+  categoryChangeNotice = null,
   onChange,
   onTimeSuitabilityChange,
+  onLibraryTopicToggle,
 }: Props) {
   const t = useTranslations('createForm');
   const tf = useTranslations('fields');
   const to = useTranslations('options');
+  const locale = useLocale();
 
   const fieldLocked = (field: GuidedSessionFormFieldId) =>
     isFieldDisabled ? isFieldDisabled(field) : disabled;
 
+  const usesLibraryTopics = Boolean(taxonomy?.libraryTopicsSupported || form.usesLibraryTopics);
   const practices = withCurrentTaxonomyOption(taxonomy?.practices ?? [], form.practice);
   const practiceFocuses = getFocusOptionsForPractice(taxonomy, form.practice);
   const focuses = withCurrentTaxonomyOption(practiceFocuses, form.focus);
+  const libraryTopics = getLibraryTopicsForPractice(taxonomy, form.practice);
   const focusLocked = fieldLocked('focus');
+  const topicsLocked = fieldLocked('libraryTopics');
   const focusSelectDisabled =
     focusLocked ||
     taxonomyLoading ||
@@ -207,8 +220,11 @@ export default function GuidedSessionFormFields({
 
   const practiceField = (
     <div className="studio-form__field">
-      <StudioFieldLabel htmlFor="practice" hintKey="practice">
-        {tf('practice')}
+      <StudioFieldLabel
+        htmlFor="practice"
+        hintKey={usesLibraryTopics ? 'primaryCategory' : 'practice'}
+      >
+        {usesLibraryTopics ? tf('primaryCategory') : tf('practice')}
       </StudioFieldLabel>
       <select
         id="practice"
@@ -219,12 +235,18 @@ export default function GuidedSessionFormFields({
       >
         {!form.practice ? (
           <option value="">
-            {taxonomyLoading ? tf('loadingPractices') : tf('selectPractice')}
+            {taxonomyLoading
+              ? tf('loadingPractices')
+              : usesLibraryTopics
+                ? tf('selectPrimaryCategory')
+                : tf('selectPractice')}
           </option>
         ) : null}
         {practices.map((opt) => (
           <option key={opt.code} value={opt.code}>
-            {opt.label}
+            {usesLibraryTopics
+              ? localizePrimaryCategoryLabel(opt.code, opt.label, locale)
+              : opt.label}
           </option>
         ))}
       </select>
@@ -263,10 +285,23 @@ export default function GuidedSessionFormFields({
     </div>
   );
 
+  const libraryTopicsField = usesLibraryTopics ? (
+    <GuidedSessionLibraryTopicsField
+      topics={libraryTopics}
+      selected={form.libraryTopics}
+      disabled={topicsLocked || taxonomyLoading || !form.practice.trim()}
+      onToggle={(code) => onLibraryTopicToggle?.(code)}
+    />
+  ) : null;
+
   const taxonomyErrorBlock = taxonomyError ? (
     <p className="studio-form__error" role="alert">
       {taxonomyError}
     </p>
+  ) : null;
+
+  const categoryNoticeBlock = categoryChangeNotice ? (
+    <p className="studio-form__section-note">{categoryChangeNotice}</p>
   ) : null;
 
   const timeSuitabilityField = (
@@ -284,11 +319,19 @@ export default function GuidedSessionFormFields({
         {titleField}
         {descriptionField}
 
-        <div className="studio-form__row">
-          {practiceField}
-          {focusField}
-        </div>
+        {usesLibraryTopics ? (
+          <>
+            {practiceField}
+            {libraryTopicsField}
+          </>
+        ) : (
+          <div className="studio-form__row">
+            {practiceField}
+            {focusField}
+          </div>
+        )}
         {taxonomyErrorBlock}
+        {categoryNoticeBlock}
 
         <div className="studio-form__row">
           {voiceField}
@@ -319,12 +362,20 @@ export default function GuidedSessionFormFields({
         {difficultyField}
       </div>
 
-      <div className="studio-form__row">
-        {practiceField}
-        {focusField}
-      </div>
+      {usesLibraryTopics ? (
+        <>
+          {practiceField}
+          {libraryTopicsField}
+        </>
+      ) : (
+        <div className="studio-form__row">
+          {practiceField}
+          {focusField}
+        </div>
+      )}
 
       {taxonomyErrorBlock}
+      {categoryNoticeBlock}
 
       {timeSuitabilityField}
 

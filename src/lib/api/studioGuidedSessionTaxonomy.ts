@@ -1,5 +1,6 @@
 import { studioFetch } from '@/lib/api/studioApiClient';
 import {
+  EMPTY_GUIDED_SESSION_TAXONOMY,
   normalizeGuidedSessionTaxonomy,
   type GuidedSessionTaxonomy,
 } from '@/lib/studio/guidedSessionTaxonomy';
@@ -10,7 +11,7 @@ export async function getGuidedSessionTaxonomy(
   token: string | null,
 ): Promise<GuidedSessionTaxonomy> {
   if (!token) {
-    return { practices: [], globalFocuses: [] };
+    return EMPTY_GUIDED_SESSION_TAXONOMY;
   }
 
   const data = await studioFetch<unknown>(TAXONOMY_PATH, {

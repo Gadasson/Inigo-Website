@@ -1,5 +1,8 @@
 import type { StudioGuidedSession } from '@/lib/api/studioGuidedSessions';
-import type { GuidedSessionEditorForm } from '@/lib/studio/guidedSessionEditorForm';
+import {
+  guidedSessionTaxonomyIsComplete,
+  type GuidedSessionEditorForm,
+} from '@/lib/studio/guidedSessionEditorForm';
 import type { CreatorWorkspaceSection } from './creatorWorkspaceSections';
 import { isValidEstimatedDurationMmSs } from '@/lib/studio/formatDuration';
 import {
@@ -35,8 +38,7 @@ function isGuidedSessionDetailsComplete(form: GuidedSessionEditorForm): boolean 
     form.title.trim().length >= 2 &&
     form.description.trim().length >= 10 &&
     isValidEstimatedDurationMmSs(form.durationMm, form.durationSs) &&
-    form.practice.trim().length >= 1 &&
-    form.focus.trim().length >= 1 &&
+    guidedSessionTaxonomyIsComplete(form) &&
     form.instructor.trim().length >= 1 &&
     form.environment.trim().length >= 1 &&
     form.backgroundMusic.trim().length >= 1
