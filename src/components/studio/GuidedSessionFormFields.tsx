@@ -4,7 +4,10 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { GuidedSessionEditorForm } from '@/lib/studio/guidedSessionEditorForm';
 import type { GuidedSessionFormFieldId } from '@/lib/studio/guidedSessionCapabilities';
 import type { GuidedSessionDurationMediaSource } from '@/lib/studio/guidedSessionDuration';
-import type { GuidedSessionTaxonomy } from '@/lib/studio/guidedSessionTaxonomy';
+import type {
+  GuidedSessionTaxonomy,
+  TaxonomyOption,
+} from '@/lib/studio/guidedSessionTaxonomy';
 import {
   getFocusOptionsForPractice,
   getLibraryTopicsForPractice,
@@ -67,9 +70,9 @@ function taxonomySelectDisabled(
 }
 
 function withCurrentTaxonomyOption(
-  options: { code: string; label: string }[],
+  options: TaxonomyOption[],
   currentCode: string,
-): { code: string; label: string }[] {
+): TaxonomyOption[] {
   if (!currentCode || options.some((option) => option.code === currentCode)) {
     return options;
   }
@@ -245,7 +248,12 @@ export default function GuidedSessionFormFields({
         {practices.map((opt) => (
           <option key={opt.code} value={opt.code}>
             {usesLibraryTopics
-              ? localizePrimaryCategoryLabel(opt.code, opt.label, locale)
+              ? localizePrimaryCategoryLabel(
+                  opt.code,
+                  opt.label,
+                  locale,
+                  opt.translationKey,
+                )
               : opt.label}
           </option>
         ))}

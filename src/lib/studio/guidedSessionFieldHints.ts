@@ -8,7 +8,7 @@ export const GUIDED_SESSION_FIELD_HINTS = {
   primaryCategory: 'The main library category for this session.',
   focus: 'The emotional theme or intention — how the session feels in the library.',
   libraryTopics:
-    'Topics help people discover your practice in the Guided library.',
+    'Choose one or more topics to help people find this practice in the library.',
   instructor: 'The name shown as the guide for this session.',
   environment: 'The setting or atmosphere — e.g. indoor, outdoor, nature.',
   backgroundMusic: 'The mood or style of background sound — e.g. ambient, silence.',

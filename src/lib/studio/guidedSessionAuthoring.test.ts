@@ -21,7 +21,9 @@ import {
 import {
   localizeLibraryTopicLabel,
   localizePrimaryCategoryLabel,
+  taxonomyTranslation,
 } from '@/lib/studio/guidedSessionTaxonomyLabels';
+import { buildSessionOptionsPath } from '@/lib/studio/challengeEditor';
 import { LIVE_SAFE_EDIT_FIELDS } from '@/lib/studio/guidedSessionCapabilities';
 import { buildGuidedSessionWorkspaceReadiness } from '@/lib/studio/workspaceReadiness';
 import en from '../../../messages/studio.en.json';
@@ -62,6 +64,86 @@ const V2_TAXONOMY = normalizeGuidedSessionTaxonomy({
       library_topics: [],
     },
   ],
+});
+
+const EXPANDED_PUBLIC_TOPICS: Record<
+  string,
+  Array<{ code: string; label: string; translation_key: string }>
+> = {
+  meditation: [
+    { code: 'morning', label: 'Morning', translation_key: 'railMorning' },
+    { code: 'relaxation', label: 'Relaxation', translation_key: 'railRelaxation' },
+    { code: 'before-sleep', label: 'Before Sleep', translation_key: 'railBeforeSleep' },
+    { code: 'gratitude', label: 'Gratitude', translation_key: 'railGratitude' },
+    { code: 'love-acceptance', label: 'Love & Acceptance', translation_key: 'railLoveAcceptance' },
+  ],
+  yoga: [
+    { code: 'movement-poses', label: 'Movement & Poses', translation_key: 'railMovementPoses' },
+    { code: 'mantras', label: 'Mantras', translation_key: 'railMantras' },
+  ],
+  'mindful-movement': [
+    { code: 'mindful-mobility', label: 'Mobility', translation_key: 'railMindfulMobility' },
+    { code: 'body-release', label: 'Body Release', translation_key: 'railBodyRelease' },
+    { code: 'energy-flow', label: 'Flow & Energy', translation_key: 'railFlowAndEnergy' },
+    { code: 'free-movement', label: 'Free Movement', translation_key: 'railFreeMovement' },
+  ],
+  strength: [
+    { code: 'core-strength', label: 'Core & Back', translation_key: 'railCoreAndBack' },
+    { code: 'upper-body', label: 'Upper Body', translation_key: 'railUpperBody' },
+    { code: 'lower-body', label: 'Lower Body', translation_key: 'railLowerBody' },
+    { code: 'full-body', label: 'Full Body', translation_key: 'railFullBody' },
+  ],
+  breathing: [
+    { code: 'breath-relaxation', label: 'Relaxation', translation_key: 'railBreathRelaxation' },
+    { code: 'breath-energy', label: 'Energy', translation_key: 'railBreathEnergy' },
+    { code: 'breath-focus', label: 'Focus', translation_key: 'railBreathFocus' },
+    { code: 'breath-holds', label: 'Breath Holds', translation_key: 'railBreathHolds' },
+  ],
+  pilates: [
+    { code: 'pilates-core', label: 'Core Strength', translation_key: 'railPilatesCore' },
+    { code: 'posture-back', label: 'Posture', translation_key: 'railPosture' },
+    { code: 'pilates-full-body', label: 'Full Body', translation_key: 'railPilatesFullBody' },
+  ],
+  'somatic-body-awareness': [
+    { code: 'body-scan', label: 'Body Scan', translation_key: 'railBodyScan' },
+    { code: 'tension-release', label: 'Tension Release', translation_key: 'railTensionRelease' },
+  ],
+  'recovery-rest': [
+    { code: 'recovery-relaxation', label: 'Relaxation', translation_key: 'railRecoveryRelaxation' },
+    { code: 'stretching', label: 'Stretching', translation_key: 'railStretching' },
+    { code: 'deep-rest', label: 'Deep Rest', translation_key: 'railDeepRest' },
+  ],
+  'sound-healing': [
+    { code: 'nature-soundscape', label: 'Nature Sounds', translation_key: 'railNatureSounds' },
+    { code: 'music', label: 'Music', translation_key: 'railMusic' },
+    {
+      code: 'singing-bowls',
+      label: 'Singing Bowls & Sounds',
+      translation_key: 'railSingingBowlsAndSounds',
+    },
+  ],
+};
+
+const PRIMARY_CATEGORY_KEYS: Record<string, string> = {
+  meditation: 'categoryMeditation',
+  yoga: 'categoryYoga',
+  'mindful-movement': 'categoryMindfulMovement',
+  strength: 'categoryStrength',
+  breathing: 'categoryBreathing',
+  pilates: 'categoryPilates',
+  'somatic-body-awareness': 'categorySomaticBodyAwareness',
+  'recovery-rest': 'categoryRecoveryRest',
+  'sound-healing': 'categorySoundHealing',
+};
+
+const EXPANDED_TAXONOMY = normalizeGuidedSessionTaxonomy({
+  primary_categories: Object.entries(EXPANDED_PUBLIC_TOPICS).map(([code, library_topics]) => ({
+    code,
+    label: code,
+    translation_key: PRIMARY_CATEGORY_KEYS[code],
+    library_topics,
+    sub_categories: [{ code: 'sleep', label: 'Sleep', translation_key: 'railSleep' }],
+  })),
 });
 
 const LEGACY_TAXONOMY = normalizeGuidedSessionTaxonomy({
@@ -125,6 +207,55 @@ describe('authoring taxonomy contract', () => {
     assert.deepEqual(getLibraryTopicsForPractice(V2_TAXONOMY, 'breathing'), []);
   });
 
+  it('reads every expanded category topic from the taxonomy payload', () => {
+    assert.equal(EXPANDED_TAXONOMY.practices.length, 9);
+    assert.equal(
+      EXPANDED_TAXONOMY.practices.reduce(
+        (count, practice) => count + practice.libraryTopics.length,
+        0,
+      ),
+      30,
+    );
+    assert.deepEqual(
+      getLibraryTopicsForPractice(EXPANDED_TAXONOMY, 'mindful-movement').map((topic) => topic.code),
+      ['mindful-mobility', 'body-release', 'energy-flow', 'free-movement'],
+    );
+    assert.deepEqual(
+      getLibraryTopicsForPractice(EXPANDED_TAXONOMY, 'strength').map((topic) => topic.label),
+      ['Core & Back', 'Upper Body', 'Lower Body', 'Full Body'],
+    );
+    assert.deepEqual(
+      getLibraryTopicsForPractice(EXPANDED_TAXONOMY, 'breathing').map((topic) => topic.code),
+      ['breath-relaxation', 'breath-energy', 'breath-focus', 'breath-holds'],
+    );
+  });
+
+  it('keeps configured topics available even when a category currently has no sessions', () => {
+    const unused = getLibraryTopicsForPractice(EXPANDED_TAXONOMY, 'sound-healing');
+    assert.equal(unused.length, 3);
+    assert.equal(unused[0]?.translationKey, 'railNatureSounds');
+  });
+
+  it('hides topics when the category list is empty and does not auto-select the first topic', () => {
+    assert.deepEqual(getLibraryTopicsForPractice(EXPANDED_TAXONOMY, 'somatic-body-awareness').length, 2);
+    const emptyCategory = normalizeGuidedSessionTaxonomy({
+      primary_categories: [
+        {
+          code: 'breathing',
+          label: 'Breathing',
+          library_topics: [],
+        },
+      ],
+    });
+    assert.deepEqual(getLibraryTopicsForPractice(emptyCategory, 'breathing'), []);
+    const created = applyAuthoringTaxonomyToForm(
+      createDefaultGuidedSessionForm('Ada'),
+      null,
+      EXPANDED_TAXONOMY,
+    );
+    assert.deepEqual(created.libraryTopics, []);
+  });
+
   it('keeps the legacy contract when library_topics is absent', () => {
     assert.equal(LEGACY_TAXONOMY.libraryTopicsSupported, false);
     assert.deepEqual(getLibraryTopicsForPractice(LEGACY_TAXONOMY, 'meditation'), []);
@@ -163,6 +294,35 @@ describe('library topic authoring payloads', () => {
       readiness.items.find((item) => item.id === 'details')?.state,
       'complete',
     );
+    assert.equal(readiness.publishable, false);
+    assert.equal(
+      readiness.items.find((item) => item.id === 'primary-media')?.state,
+      'waiting',
+    );
+    assert.equal(readiness.items.find((item) => item.id === 'cover')?.state, 'waiting');
+  });
+
+  it('creates mindful movement, strength, and breathing drafts with the selected public topics', () => {
+    assert.deepEqual(
+      buildLibraryTopicCreateFields('mindful-movement', ['mindful-mobility', 'energy-flow'])
+        .library_topic_codes,
+      ['mindful-mobility', 'energy-flow'],
+    );
+    assert.deepEqual(
+      buildLibraryTopicCreateFields('strength', ['core-strength']).library_topic_codes,
+      ['core-strength'],
+    );
+    assert.deepEqual(
+      buildLibraryTopicCreateFields('breathing', ['breath-holds']).library_topic_codes,
+      ['breath-holds'],
+    );
+    assert.equal(
+      Object.hasOwn(
+        buildLibraryTopicCreateFields('meditation', ['morning', 'gratitude']),
+        'sub_category_codes',
+      ),
+      false,
+    );
   });
 
   it('omits unchanged topic fields from draft patches', () => {
@@ -193,6 +353,28 @@ describe('library topic authoring payloads', () => {
     assert.equal(Object.hasOwn(patch, 'library_topic_codes'), false);
     assert.equal(Object.hasOwn(patch, 'sub_category_codes'), false);
     assert.deepEqual(form.internalClassificationCodes, ['sleep']);
+  });
+
+  it('loads public topics from a historical session and keeps hidden internals off the write path', () => {
+    const historical = session({
+      library_topic_codes: ['before-sleep'],
+      internal_classification_codes: ['inner-journey', 'sleep'],
+      sub_categories: ['before-sleep', 'inner-journey', 'sleep'],
+    });
+    const form = applyAuthoringTaxonomyToForm(
+      sessionToEditorForm(historical),
+      historical,
+      EXPANDED_TAXONOMY,
+    );
+    assert.deepEqual(form.libraryTopics, ['before-sleep']);
+    assert.deepEqual(form.internalClassificationCodes, ['inner-journey', 'sleep']);
+    const patch = buildGuidedSessionPatch(
+      { ...form, title: 'Evening sit' },
+      form,
+    );
+    assert.deepEqual(patch, { title: 'Evening sit' });
+    assert.equal(Object.hasOwn(patch, 'library_topic_codes'), false);
+    assert.equal(Object.hasOwn(patch, 'sub_category_codes'), false);
   });
 
   it('preserves the legacy patch path when the authoring contract is absent', () => {
@@ -233,6 +415,36 @@ describe('primary category changes', () => {
     assert.deepEqual(back.libraryTopics, ['morning', 'gratitude']);
   });
 
+  it('switches a draft from meditation to mindful movement without keeping incompatible topics', () => {
+    const start = v2Form({ libraryTopics: ['morning', 'gratitude'] });
+    const next = applyPrimaryCategorySelectionToForm(
+      start,
+      'mindful-movement',
+      EXPANDED_TAXONOMY,
+      undefined,
+    );
+    assert.equal(next.practice, 'mindful-movement');
+    assert.deepEqual(next.libraryTopics, []);
+    const selected = {
+      ...next,
+      libraryTopics: toggleLibraryTopic(
+        next.libraryTopics,
+        'mindful-mobility',
+        getLibraryTopicsForPractice(EXPANDED_TAXONOMY, 'mindful-movement'),
+      ),
+    };
+    const patch = buildGuidedSessionPatch(
+      v2Form({
+        practice: 'mindful-movement',
+        libraryTopics: selected.libraryTopics,
+      }),
+      start,
+    );
+    assert.equal(patch.primary_category, 'mindful-movement');
+    assert.deepEqual(patch.library_topic_codes, ['mindful-mobility']);
+    assert.equal(Object.hasOwn(patch, 'sub_category_codes'), false);
+  });
+
   it('sends topic codes after a known category change without sub_category_codes', () => {
     const baseline = v2Form({ practice: 'meditation', libraryTopics: ['morning'] });
     const next = v2Form({ practice: 'yoga', libraryTopics: ['movement-poses'] });
@@ -265,15 +477,92 @@ describe('localization', () => {
     assert.equal(he.fields.libraryTopics, 'נושאים שיופיעו בספרייה');
     assert.equal(
       en.fields.libraryTopicsHelper,
-      'Topics help people discover your practice in the Guided library.',
+      'Choose one or more topics to help people find this practice in the library.',
     );
     assert.equal(
       he.fields.libraryTopicsHelper,
-      'הנושאים עוזרים למתרגלים למצוא את התרגול שלך בספריית המודרכים.',
+      'אפשר לבחור נושא אחד או יותר כדי לעזור למתרגלים למצוא את התרגול בספרייה.',
     );
     assert.equal(localizePrimaryCategoryLabel('meditation', 'Meditation', 'he'), 'מדיטציה');
     assert.equal(localizePrimaryCategoryLabel('sound-healing', 'Sound & Music', 'he'), 'צלילים ומוזיקה');
     assert.equal(localizeLibraryTopicLabel('before-sleep', 'Before Sleep', 'he'), 'לפני השינה');
     assert.equal(localizeLibraryTopicLabel('movement-poses', 'Movement & Poses', 'en'), 'Movement & Poses');
+  });
+
+  it('resolves expanded public topics from backend translation keys', () => {
+    const expectedHebrew: Record<string, string> = {
+      morning: 'לבוקר',
+      relaxation: 'להירגע',
+      'before-sleep': 'לפני השינה',
+      gratitude: 'הכרת תודה',
+      'love-acceptance': 'אהבה וקבלה',
+      'movement-poses': 'תנועה ותנוחות',
+      mantras: 'מנטרות',
+      'mindful-mobility': 'תנועתיות',
+      'body-release': 'שחרור הגוף',
+      'energy-flow': 'זרימה ואנרגיה',
+      'free-movement': 'תנועה חופשית',
+      'core-strength': 'בטן וגב',
+      'upper-body': 'פלג גוף עליון',
+      'lower-body': 'פלג גוף תחתון',
+      'full-body': 'כל הגוף',
+      'breath-relaxation': 'להירגע',
+      'breath-energy': 'להתעורר',
+      'breath-focus': 'להתרכז',
+      'breath-holds': 'עצירות נשימה',
+      'pilates-core': 'חיזוק הליבה',
+      'posture-back': 'יציבה',
+      'pilates-full-body': 'כל הגוף',
+      'body-scan': 'סריקת גוף',
+      'tension-release': 'שחרור מתח',
+      'recovery-relaxation': 'הרפיה',
+      stretching: 'מתיחות',
+      'deep-rest': 'מנוחה עמוקה',
+      'nature-soundscape': 'צלילי טבע',
+      music: 'מוזיקה',
+      'singing-bowls': 'קערות וצלילים',
+    };
+    const publicTopics = EXPANDED_TAXONOMY.practices.flatMap((practice) =>
+      practice.libraryTopics.map((topic) => ({ practice: practice.code, ...topic })),
+    );
+    assert.equal(EXPANDED_TAXONOMY.practices.length, 9);
+    assert.equal(publicTopics.length, 30);
+    assert.deepEqual(
+      publicTopics.map((topic) => topic.code).sort(),
+      Object.keys(expectedHebrew).sort(),
+    );
+
+    for (const topic of publicTopics) {
+      assert.equal(
+        localizeLibraryTopicLabel(topic.code, topic.label, 'en', topic.translationKey),
+        topic.label,
+      );
+      assert.equal(
+        localizeLibraryTopicLabel(topic.code, topic.label, 'he', topic.translationKey),
+        expectedHebrew[topic.code],
+      );
+    }
+  });
+
+  it('keeps legacy translation meanings for reused internal keys', () => {
+    assert.equal(taxonomyTranslation('railSleep', 'he'), 'שינה');
+    assert.equal(taxonomyTranslation('railLove', 'he'), 'אהבה');
+    assert.equal(taxonomyTranslation('railEnergyFlow', 'en'), 'Energy Flow');
+    assert.equal(taxonomyTranslation('railCoreStrength', 'he'), 'כוח ליבה');
+    assert.equal(taxonomyTranslation('railFullBody', 'he'), 'כל הגוף');
+    assert.equal(taxonomyTranslation('railPilatesFullBody', 'he'), 'כל הגוף');
+    assert.equal(en.taxonomy.railBeforeSleep, 'Before Sleep');
+    assert.equal(he.taxonomy.railLoveAcceptance, 'אהבה וקבלה');
+  });
+});
+
+describe('session pickers', () => {
+  it('keeps challenge and daily discovery pickers free of category filters', () => {
+    assert.equal(
+      buildSessionOptionsPath({ q: 'Sun', ownerKind: 'platform' }),
+      '/api/studio/challenges/session-options/?q=Sun&owner_kind=platform',
+    );
+    assert.equal(buildSessionOptionsPath({}).includes('primary_category'), false);
+    assert.equal(buildSessionOptionsPath({}).includes('library_topic'), false);
   });
 });

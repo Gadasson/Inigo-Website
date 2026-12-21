@@ -1,4 +1,12 @@
+import en from '../../../messages/studio.en.json';
+import he from '../../../messages/studio.he.json';
+
 export type StudioTaxonomyLocale = 'en' | 'he';
+
+const TAXONOMY_MESSAGES: Record<StudioTaxonomyLocale, Record<string, string>> = {
+  en: en.taxonomy,
+  he: he.taxonomy,
+};
 
 /** Approved Studio primary-category labels. Codes stay internal. */
 export const PRIMARY_CATEGORY_LABELS: Record<
@@ -34,24 +42,44 @@ export function studioTaxonomyLocale(locale: string): StudioTaxonomyLocale {
   return locale === 'he' ? 'he' : 'en';
 }
 
+export function taxonomyTranslation(
+  translationKey: string | undefined,
+  locale: string,
+): string | null {
+  const key = translationKey?.trim();
+  if (!key) return null;
+  const translated = TAXONOMY_MESSAGES[studioTaxonomyLocale(locale)][key];
+  return translated?.trim() ? translated : null;
+}
+
+function localizedFallback(fallbackLabel: string, code: string): string {
+  const fallback = fallbackLabel.trim();
+  if (fallback && fallback !== code) return fallback;
+  return fallback || code;
+}
+
 export function localizePrimaryCategoryLabel(
   code: string,
   fallbackLabel: string,
   locale: string,
+  translationKey?: string,
 ): string {
+  const translated = taxonomyTranslation(translationKey, locale);
+  if (translated) return translated;
   const mapped = PRIMARY_CATEGORY_LABELS[code]?.[studioTaxonomyLocale(locale)];
   if (mapped) return mapped;
-  const fallback = fallbackLabel.trim();
-  return fallback && fallback !== code ? fallback : fallback || code;
+  return localizedFallback(fallbackLabel, code);
 }
 
 export function localizeLibraryTopicLabel(
   code: string,
   fallbackLabel: string,
   locale: string,
+  translationKey?: string,
 ): string {
+  const translated = taxonomyTranslation(translationKey, locale);
+  if (translated) return translated;
   const mapped = LIBRARY_TOPIC_LABELS[code]?.[studioTaxonomyLocale(locale)];
   if (mapped) return mapped;
-  const fallback = fallbackLabel.trim();
-  return fallback && fallback !== code ? fallback : fallback || code;
+  return localizedFallback(fallbackLabel, code);
 }

@@ -57,7 +57,12 @@ export default function GuidedSessionLibraryTopicsField({
               disabled={disabled}
               onClick={() => onToggle(topic.code)}
             >
-              {localizeLibraryTopicLabel(topic.code, topic.label, locale)}
+              {localizeLibraryTopicLabel(
+                topic.code,
+                topic.label,
+                locale,
+                topic.translationKey,
+              )}
             </button>
           );
         })}
