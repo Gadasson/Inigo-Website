@@ -29,10 +29,8 @@ const ANDROID_UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 
 const EXISTING_AASA_PATHS = [
-  '/e/*',
   '/s/*',
   '/event/*',
-  '/spot/*',
   '/guided-session/*',
   '/guided-sessions/*',
   '/m/*',
@@ -427,6 +425,15 @@ describe('locale bypass and association files', () => {
     for (const path of [...EXISTING_AASA_PATHS, '/recipe/*', '/challenge/*', '/personal-sequence/*']) {
       assert.equal(detail.paths.includes(path), true, path);
     }
+  });
+
+  it('does not claim retired /e/ and /spot/ links, which the app has no screen for', () => {
+    const detail = JSON.parse(readFileSync('public/.well-known/apple-app-site-association', 'utf8')).applinks
+      .details[0];
+    assert.equal(detail.paths.includes('/e/*'), false);
+    assert.equal(detail.paths.includes('/spot/*'), false);
+    assert.equal(shouldBypassLocale('/e/78'), true);
+    assert.equal(shouldBypassLocale('/spot/3'), true);
   });
 
   it('leaves assetlinks on domain-wide handle_all_urls', () => {

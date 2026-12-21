@@ -41,7 +41,7 @@ curl https://inigo.now/.well-known/apple-app-site-association
     "details": [
       {
         "appIDs": ["5D7CFYURW8.now.inigo.app"],
-        "paths": ["/e/*", "/s/*", "/event/*", "/spot/*", "/guided-session/*", "/guided-sessions/*", "/m/*", "/moment/*", "/i/*"]
+        "paths": ["/s/*", "/event/*", "/guided-session/*", "/guided-sessions/*", "/m/*", "/moment/*", "/i/*", "/recipe/*", "/challenge/*", "/personal-sequence/*"]
       }
     ]
   }
@@ -58,11 +58,13 @@ curl https://inigo.now/.well-known/apple-app-site-association
 
 1. Install the app fresh on an iOS device
 2. Open Notes app
-3. Paste: `https://inigo.now/e/78`
+3. Paste: `https://inigo.now/recipe/8`
 4. Tap the link
 
+`/e/*` and `/spot/*` are retired (the backend answers 410) and the app has no screen for them, so they are not in the AASA and open in the browser.
+
 **Expected Result:**
-- ✅ Opens the app directly to Experience screen
+- ✅ Opens the app directly to the recipe screen (Green Pea and Celery Soup)
 - ❌ If it opens Safari instead, check:
   - Associated Domains entitlements in app (`applinks:inigo.now`)
   - AASA file is accessible (step 1)

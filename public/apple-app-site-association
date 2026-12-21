@@ -7,10 +7,8 @@
           "5D7CFYURW8.now.inigo.app"
         ],
         "paths": [
-          "/e/*",
           "/s/*",
           "/event/*",
-          "/spot/*",
           "/guided-session/*",
           "/guided-sessions/*",
           "/m/*",
@@ -24,4 +22,3 @@
     ]
   }
 }
-
