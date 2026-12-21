@@ -54,6 +54,13 @@ function granted(
       can_edit: false,
       can_publish: false,
     },
+    contentReview: {
+      can_review: false,
+      can_publish: false,
+      can_confirm_safety: false,
+      can_approve_safety_profiles: false,
+      can_edit_safety_drafts: false,
+    },
   };
 }
 

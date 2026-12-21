@@ -2,9 +2,12 @@ import {
   CHALLENGES_CAPABILITY,
   GUIDED_SESSIONS_CAPABILITY,
   RECIPES_CAPABILITY,
+  hasContentReviewStudioAccess,
   hasDailyDiscoveryStudioAccess,
   hasDailyQuotesStudioAccess,
+  hasSafetyLibraryStudioAccess,
   hasStudioCapability,
+  type ContentReviewStudioAccess,
   type DailyDiscoveryStudioAccess,
   type DailyQuotesStudioAccess,
   type ParsedStudioAccess,
@@ -16,8 +19,9 @@ import {
  * Known Studio areas. A future area is added here with its capability id.
  * Screens read this list instead of copying permission checks.
  *
- * Daily Discovery and Daily Quotes are listed separately: they use Django
- * model perms on `studio_access.daily_discovery` and `studio_access.daily_quotes`,
+ * Daily Discovery, Daily Quotes, and Content Review are listed separately:
+ * they use Django model perms on `studio_access.daily_discovery`,
+ * `studio_access.daily_quotes`, and `studio_access.content_review`,
  * not a `capabilities` row.
  */
 export type StudioAreaDefinition = {
@@ -34,14 +38,43 @@ export const DAILY_DISCOVERY_HREF = '/studio/daily-discovery';
 export const DAILY_DISCOVERY_SPECIAL_HREF = '/studio/daily-discovery/special';
 export const DAILY_QUOTES_HREF = '/studio/daily-quotes';
 export const DAILY_QUOTES_NEW_HREF = '/studio/daily-quotes/new';
+export const CONTENT_REVIEW_HREF = '/studio/content-review';
+export const SAFETY_PROFILES_HREF = '/studio/safety-profiles';
+export const SAFETY_PROFILES_NEW_HREF = '/studio/safety-profiles/new';
 
-export type StudioHomeTab = 'create' | 'sessions' | 'challenges' | 'recipes' | 'daily-discovery';
+export function contentReviewSessionHref(
+  id: number | string,
+  returnTo?: string | null,
+): string {
+  const base = `${CONTENT_REVIEW_HREF}/sessions/${id}`;
+  if (!returnTo) return base;
+  const params = new URLSearchParams();
+  params.set('returnTo', returnTo);
+  return `${base}?${params.toString()}`;
+}
+
+export function safetyProfileHref(id: number | string): string {
+  return `${SAFETY_PROFILES_HREF}/${id}`;
+}
+
+export type StudioHomeTab =
+  | 'create'
+  | 'sessions'
+  | 'challenges'
+  | 'recipes'
+  | 'manage'
+  | 'daily-discovery';
+
+export const STUDIO_CONTENT_MANAGEMENT_TAB = 'manage' as const;
 
 /** Home tab in the URL. Create is the address without a tab parameter. */
 export function studioHomeHref(tab: StudioHomeTab = 'create'): string {
   if (tab === 'create') return '/studio';
   return `/studio?tab=${tab}`;
 }
+
+/** Management tools return here so the Content Management tab stays selected. */
+export const CONTENT_MANAGEMENT_HREF = studioHomeHref(STUDIO_CONTENT_MANAGEMENT_TAB);
 
 export const STUDIO_AREAS: readonly StudioAreaDefinition[] = [
   {
@@ -77,27 +110,59 @@ const HOME_TAB_CAPABILITY = {
   sessions: GUIDED_SESSIONS_CAPABILITY,
   challenges: CHALLENGES_CAPABILITY,
   recipes: RECIPES_CAPABILITY,
-} as const satisfies Record<Exclude<StudioHomeTab, 'create' | 'daily-discovery'>, StudioCapabilityId>;
+} as const satisfies Record<
+  Exclude<StudioHomeTab, 'create' | 'manage' | 'daily-discovery'>,
+  StudioCapabilityId
+>;
+
+type StudioHomeAccess = Pick<
+  ParsedStudioAccess,
+  'enabled' | 'capabilities' | 'dailyDiscovery' | 'dailyQuotes' | 'contentReview'
+>;
+
+export function hasStudioContentManagementAccess(
+  access: StudioHomeAccess | null | undefined,
+): boolean {
+  return (
+    hasContentReviewStudioAccess(access) ||
+    hasSafetyLibraryStudioAccess(access) ||
+    hasDailyDiscoveryStudioAccess(access) ||
+    hasDailyQuotesStudioAccess(access)
+  );
+}
+
+/** Landing tab when the URL does not name an authorized section. */
+export function defaultStudioHomeTab(
+  access: StudioHomeAccess | null | undefined,
+): StudioHomeTab {
+  if (!access?.enabled) return 'create';
+  if (areasForCapabilities(access.capabilities).length > 0) return 'create';
+  if (hasStudioContentManagementAccess(access)) return 'manage';
+  return 'create';
+}
 
 /**
- * The requested tab opens only when that area is in STUDIO_AREAS and the user
- * may load it. Any other value, including a missing or unknown parameter, is Create.
+ * The requested tab opens only when that area is authorized.
+ * `daily-discovery` remains a valid deep link even without a nav tab.
+ * Any other value, including a missing or unknown parameter, falls back
+ * to Create for creators and Content Management for management-only users.
  */
 export function resolveStudioHomeTab(
   requested: string | null | undefined,
-  access:
-    | Pick<ParsedStudioAccess, 'enabled' | 'capabilities' | 'dailyDiscovery' | 'dailyQuotes'>
-    | null
-    | undefined,
+  access: StudioHomeAccess | null | undefined,
 ): StudioHomeTab {
+  if (requested === 'manage') {
+    if (hasStudioContentManagementAccess(access)) return 'manage';
+    return defaultStudioHomeTab(access);
+  }
   if (requested === 'daily-discovery') {
     if (hasDailyDiscoveryStudioAccess(access)) return 'daily-discovery';
-    return 'create';
+    return defaultStudioHomeTab(access);
   }
   if (requested === 'sessions' || requested === 'challenges' || requested === 'recipes') {
     if (shouldLoadStudioArea(HOME_TAB_CAPABILITY[requested], access)) return requested;
   }
-  return 'create';
+  return defaultStudioHomeTab(access);
 }
 
 export function studioAreaManageHref(capability: StudioCapabilityId): string {
@@ -124,18 +189,32 @@ export type StudioHomeView = {
   dailyDiscovery: DailyDiscoveryStudioAccess;
   showDailyQuotes: boolean;
   dailyQuotes: DailyQuotesStudioAccess;
+  showContentReview: boolean;
+  contentReview: ContentReviewStudioAccess;
+  showSafetyProfiles: boolean;
+  showContentManagement: boolean;
   showNeutralEmpty: boolean;
 };
 
 /** Home rendering. Unauthorized areas are omitted, not shown as active. */
 export function studioHomeView(
   access:
-    | Pick<ParsedStudioAccess, 'enabled' | 'capabilities' | 'dailyDiscovery' | 'dailyQuotes'>
+    | Pick<
+        ParsedStudioAccess,
+        'enabled' | 'capabilities' | 'dailyDiscovery' | 'dailyQuotes' | 'contentReview'
+      >
     | null
     | undefined,
 ): StudioHomeView {
   const emptyDaily = { can_edit: false, can_publish: false };
   const emptyQuotes = { can_edit: false, can_publish: false };
+  const emptyReview = {
+    can_review: false,
+    can_publish: false,
+    can_confirm_safety: false,
+    can_approve_safety_profiles: false,
+    can_edit_safety_drafts: false,
+  };
   if (!access?.enabled) {
     return {
       areas: [],
@@ -146,12 +225,18 @@ export function studioHomeView(
       dailyDiscovery: emptyDaily,
       showDailyQuotes: false,
       dailyQuotes: emptyQuotes,
+      showContentReview: false,
+      contentReview: emptyReview,
+      showSafetyProfiles: false,
+      showContentManagement: false,
       showNeutralEmpty: false,
     };
   }
   const areas = areasForCapabilities(access.capabilities);
   const showDailyDiscovery = hasDailyDiscoveryStudioAccess(access);
   const showDailyQuotes = hasDailyQuotesStudioAccess(access);
+  const showContentReview = hasContentReviewStudioAccess(access);
+  const showSafetyProfiles = hasSafetyLibraryStudioAccess(access);
   return {
     areas,
     showSessionList: areas.some((area) => area.capability === GUIDED_SESSIONS_CAPABILITY),
@@ -171,6 +256,25 @@ export function studioHomeView(
           can_publish: access.dailyQuotes.can_publish === true,
         }
       : emptyQuotes,
-    showNeutralEmpty: areas.length === 0 && !showDailyDiscovery && !showDailyQuotes,
+    showContentReview,
+    contentReview: showSafetyProfiles
+      ? {
+          can_review: access.contentReview.can_review === true,
+          can_publish: access.contentReview.can_publish === true,
+          can_confirm_safety: access.contentReview.can_confirm_safety === true,
+          can_approve_safety_profiles:
+            access.contentReview.can_approve_safety_profiles === true,
+          can_edit_safety_drafts: access.contentReview.can_edit_safety_drafts === true,
+        }
+      : emptyReview,
+    showSafetyProfiles,
+    showContentManagement:
+      showDailyDiscovery || showDailyQuotes || showContentReview || showSafetyProfiles,
+    showNeutralEmpty:
+      areas.length === 0 &&
+      !showDailyDiscovery &&
+      !showDailyQuotes &&
+      !showContentReview &&
+      !showSafetyProfiles,
   };
 }

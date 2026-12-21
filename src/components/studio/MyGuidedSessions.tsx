@@ -19,6 +19,7 @@ import {
   matchesStatusFilter,
   type GuidedSessionStatusFilter,
 } from '@/lib/studio/guidedSessionStatus';
+import CreatorListToolbar from '@/components/studio/CreatorListToolbar';
 
 type Props = {
   /** When false, skip fetching until the tab becomes active. */
@@ -38,6 +39,8 @@ const STATUS_PHASE_KEYS = {
   live: 'statusLive',
   archived: 'statusArchived',
 } as const;
+
+const GUIDED_SESSION_CREATE_HREF = '/studio/guided-sessions/new';
 
 export default function MyGuidedSessions({ active = true }: Props) {
   const { user, getIdToken } = useAuth();
@@ -119,30 +122,18 @@ export default function MyGuidedSessions({ active = true }: Props) {
       <h2 id="studio-library-heading" className="visually-hidden">
         Your guided sessions
       </h2>
-      <div className="studio-session-filters" role="tablist" aria-label="Filter sessions">
-        {GUIDED_SESSION_STATUS_FILTERS.map((option) => {
-          const count = filterCounts[option.id];
-          const isActive = filter === option.id;
-
-          return (
-            <button
-              key={option.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={`studio-session-filters__btn${
-                isActive ? ' studio-session-filters__btn--active' : ''
-              }`}
-              onClick={() => setFilter(option.id)}
-            >
-              {t(FILTER_LABEL_KEYS[option.id])}
-              {count > 0 ? (
-                <span className="studio-session-filters__count">{count}</span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+      <CreatorListToolbar
+        createHref={GUIDED_SESSION_CREATE_HREF}
+        createLabel={t('create')}
+        filterAriaLabel={t('filterAria')}
+        activeFilter={filter}
+        onFilter={setFilter}
+        filters={GUIDED_SESSION_STATUS_FILTERS.map((option) => ({
+          id: option.id,
+          label: t(FILTER_LABEL_KEYS[option.id]),
+          count: filterCounts[option.id],
+        }))}
+      />
 
       {loading ? (
         <p className="studio-session-list__status" role="status">

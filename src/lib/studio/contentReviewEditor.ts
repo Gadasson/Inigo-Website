@@ -1,0 +1,246 @@
+import type {
+  ContentReviewCreator,
+  ContentReviewPerms,
+  ContentReviewQueueParams,
+  ContentReviewStatus,
+} from '@/lib/api/studioContentReview';
+import {
+  hasContentReviewStudioAccess,
+  type ContentReviewStudioAccess,
+  type ParsedStudioAccess,
+} from '@/lib/api/studioBootstrap';
+import { CONTENT_REVIEW_HREF } from '@/lib/studio/studioAreas';
+
+export const CONTENT_REVIEW_PAGE_SIZE = 20;
+export const CONTENT_REVIEW_SEARCH_DEBOUNCE_MS = 300;
+
+export const CONTENT_REVIEW_STATUS_OPTIONS: ContentReviewStatus[] = [
+  'pending_review',
+  'offline',
+  'live',
+  'draft',
+  'archived',
+  'coming_soon',
+  'unavailable',
+];
+
+export type ContentReviewQueueFilterState = {
+  review_status: string;
+  language: string;
+  creator: string;
+  q: string;
+  page: number;
+};
+
+export const DEFAULT_CONTENT_REVIEW_FILTERS: ContentReviewQueueFilterState = {
+  review_status: 'pending_review',
+  language: '',
+  creator: '',
+  q: '',
+  page: 1,
+};
+
+export function canAccessContentReviewArea(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'contentReview'> | null | undefined,
+): boolean {
+  return hasContentReviewStudioAccess(access);
+}
+
+export function canReviewContent(access: ContentReviewStudioAccess | ContentReviewPerms | null | undefined): boolean {
+  return access?.can_review === true;
+}
+
+export function canPublishContentReview(
+  access: ContentReviewStudioAccess | ContentReviewPerms | null | undefined,
+): boolean {
+  return access?.can_publish === true;
+}
+
+export function canConfirmSafetyReview(
+  access: ContentReviewStudioAccess | ContentReviewPerms | null | undefined,
+): boolean {
+  return access?.can_confirm_safety === true;
+}
+
+export function canApproveSafetyProfiles(
+  access: ContentReviewStudioAccess | ContentReviewPerms | null | undefined,
+): boolean {
+  return access?.can_approve_safety_profiles === true;
+}
+
+export function canEditSafetyDrafts(
+  access: ContentReviewStudioAccess | ContentReviewPerms | null | undefined,
+): boolean {
+  return access?.can_edit_safety_drafts === true;
+}
+
+export function creatorDisplayName(creator: ContentReviewCreator | null | undefined): string {
+  if (!creator) return '';
+  const display = creator.display_name?.trim();
+  if (display) return display;
+  const username = creator.username?.trim();
+  if (username) return username;
+  const email = creator.email?.trim();
+  if (email) return email;
+  return '';
+}
+
+export function formatContentReviewDuration(
+  minutes: number | null | undefined,
+  seconds: number | null | undefined,
+): string | null {
+  if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0) {
+    const whole = Math.round(seconds);
+    const mm = Math.floor(whole / 60);
+    const ss = whole % 60;
+    return `${mm}:${String(ss).padStart(2, '0')}`;
+  }
+  if (typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0) {
+    return `${Math.round(minutes)}:00`;
+  }
+  return null;
+}
+
+export function parseContentReviewQueueSearchParams(
+  searchParams: URLSearchParams | { get(name: string): string | null },
+): ContentReviewQueueFilterState {
+  const reviewStatus = searchParams.get('review_status')?.trim();
+  const language = searchParams.get('language')?.trim() ?? '';
+  const creator = searchParams.get('creator')?.trim() ?? '';
+  const q = searchParams.get('q')?.trim() ?? searchParams.get('search')?.trim() ?? '';
+  const pageRaw = Number(searchParams.get('page') ?? '1');
+  const page = Number.isFinite(pageRaw) && pageRaw > 0 ? Math.floor(pageRaw) : 1;
+
+  return {
+    review_status:
+      reviewStatus && CONTENT_REVIEW_STATUS_OPTIONS.includes(reviewStatus)
+        ? reviewStatus
+        : DEFAULT_CONTENT_REVIEW_FILTERS.review_status,
+    language: language === 'en' || language === 'he' ? language : '',
+    creator,
+    q,
+    page,
+  };
+}
+
+export function contentReviewQueueSearchParams(
+  filters: ContentReviewQueueFilterState,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.review_status && filters.review_status !== 'pending_review') {
+    params.set('review_status', filters.review_status);
+  } else if (filters.review_status === 'pending_review') {
+    // Keep default explicit so returning from a session restores pending_review.
+    params.set('review_status', 'pending_review');
+  }
+  if (filters.language) params.set('language', filters.language);
+  if (filters.creator) params.set('creator', filters.creator);
+  if (filters.q) params.set('q', filters.q);
+  if (filters.page > 1) params.set('page', String(filters.page));
+  return params;
+}
+
+export function contentReviewQueueHref(filters: ContentReviewQueueFilterState): string {
+  const params = contentReviewQueueSearchParams(filters);
+  const query = params.toString();
+  return query ? `${CONTENT_REVIEW_HREF}?${query}` : CONTENT_REVIEW_HREF;
+}
+
+export function toContentReviewQueueApiParams(
+  filters: ContentReviewQueueFilterState,
+): ContentReviewQueueParams {
+  return {
+    review_status: filters.review_status || 'pending_review',
+    language: filters.language || undefined,
+    creator: filters.creator || undefined,
+    q: filters.q || undefined,
+    page: filters.page,
+    page_size: CONTENT_REVIEW_PAGE_SIZE,
+  };
+}
+
+export function resolveContentReviewReturnTo(
+  returnTo: string | null | undefined,
+): string {
+  if (!returnTo) return CONTENT_REVIEW_HREF;
+  try {
+    if (returnTo.startsWith(CONTENT_REVIEW_HREF)) return returnTo;
+    const url = new URL(returnTo, 'https://studio.local');
+    if (url.pathname.startsWith(CONTENT_REVIEW_HREF)) {
+      return `${url.pathname}${url.search}`;
+    }
+  } catch {
+    // fall through
+  }
+  return CONTENT_REVIEW_HREF;
+}
+
+export function humanizeToken(value: string | null | undefined): string {
+  if (!value) return '';
+  return value
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+export function overallReadinessLabelKey(state: string | null | undefined): string {
+  switch (state) {
+    case 'blocked':
+      return 'readiness.overallBlocked';
+    case 'ready':
+      return 'readiness.overallReady';
+    case 'warning':
+      return 'readiness.overallWarning';
+    case 'info':
+      return 'readiness.overallInfo';
+    default:
+      return 'readiness.overallUnknown';
+  }
+}
+
+export function reviewStatusLabelKey(status: string | null | undefined): string {
+  switch (status) {
+    case 'pending_review':
+      return 'status.pendingReview';
+    case 'offline':
+      return 'status.offline';
+    case 'live':
+      return 'status.live';
+    case 'draft':
+      return 'status.draft';
+    case 'archived':
+      return 'status.archived';
+    case 'coming_soon':
+      return 'status.comingSoon';
+    case 'unavailable':
+      return 'status.unavailable';
+    default:
+      return 'status.unknown';
+  }
+}
+
+export function safetyStateLabelKey(state: string | null | undefined): string {
+  switch (state) {
+    case 'unreviewed':
+      return 'safety.unreviewed';
+    case 'reviewed':
+    case 'confirmed':
+      return 'safety.reviewed';
+    default:
+      return state ? 'safety.unknown' : 'safety.unreviewed';
+  }
+}
+
+export function flowStateLabelKey(state: string | null | undefined): string {
+  switch (state) {
+    case 'unchecked':
+      return 'flow.unchecked';
+    case 'suitable':
+      return 'flow.suitable';
+    case 'not_suitable':
+      return 'flow.notSuitable';
+    default:
+      return state ? 'flow.unknown' : 'flow.unchecked';
+  }
+}

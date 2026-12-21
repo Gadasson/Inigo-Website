@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import StudioLanguageToggle from '@/components/studio/StudioLanguageToggle';
 import StudioBackendStatus from '@/components/studio/StudioBackendStatus';
+import { CONTENT_MANAGEMENT_HREF } from '@/lib/studio/studioAreas';
 
 /**
  * Standalone Daily Discovery pages sit outside StudioShell, so they do not
@@ -20,7 +21,7 @@ export default function DailyDiscoveryShell({ children }: { children: React.Reac
     <div className="studio-dd-shell">
       <header className="studio-dd-shell__header">
         <div className="studio-dd-shell__header-inner">
-          <Link href="/studio" className="studio-dd-shell__brand">
+          <Link href={CONTENT_MANAGEMENT_HREF} className="studio-dd-shell__brand">
             <Image
               src="/images/heart_logo_last.svg"
               alt="Inigo logo"

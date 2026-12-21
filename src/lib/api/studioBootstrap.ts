@@ -40,12 +40,27 @@ export type DailyQuotesStudioAccess = {
   can_publish: boolean;
 };
 
+/**
+ * Content Review Studio perms from Django model permissions.
+ * Independent of `capabilities` / UserStudioCapability rows.
+ * Session queue/detail reads require can_review or can_publish.
+ * Safety-library-only accounts may have edit/approve/confirm without review.
+ */
+export type ContentReviewStudioAccess = {
+  can_review: boolean;
+  can_publish: boolean;
+  can_confirm_safety: boolean;
+  can_approve_safety_profiles: boolean;
+  can_edit_safety_drafts: boolean;
+};
+
 export type StudioAccessContract = 'capabilities' | 'legacy' | 'invalid';
 
 /**
  * One parsed view of `studio_access` for the whole Studio UI.
  * Only `enabled` opens the Studio. Only a capability that is boolean true
- * opens that area. Daily Discovery and Daily Quotes use their own perm objects.
+ * opens that area. Daily Discovery, Daily Quotes, and Content Review use
+ * their own perm objects.
  */
 export type ParsedStudioAccess = {
   contract: StudioAccessContract;
@@ -54,6 +69,7 @@ export type ParsedStudioAccess = {
   publishingLimits: StudioPublishingLimits;
   dailyDiscovery: DailyDiscoveryStudioAccess;
   dailyQuotes: DailyQuotesStudioAccess;
+  contentReview: ContentReviewStudioAccess;
 };
 
 export type StudioAccessInfo = {
@@ -64,6 +80,7 @@ export type StudioAccessInfo = {
   creator_max_live_guided_sessions?: unknown;
   daily_discovery?: unknown;
   daily_quotes?: unknown;
+  content_review?: unknown;
 };
 
 /**
@@ -95,6 +112,14 @@ export const EMPTY_DAILY_QUOTES_ACCESS: DailyQuotesStudioAccess = {
   can_publish: false,
 };
 
+export const EMPTY_CONTENT_REVIEW_ACCESS: ContentReviewStudioAccess = {
+  can_review: false,
+  can_publish: false,
+  can_confirm_safety: false,
+  can_approve_safety_profiles: false,
+  can_edit_safety_drafts: false,
+};
+
 export function emptyStudioCapabilities(): StudioCapabilities {
   return { ...EMPTY_CAPABILITIES };
 }
@@ -105,6 +130,10 @@ export function emptyDailyDiscoveryAccess(): DailyDiscoveryStudioAccess {
 
 export function emptyDailyQuotesAccess(): DailyQuotesStudioAccess {
   return { ...EMPTY_DAILY_QUOTES_ACCESS };
+}
+
+export function emptyContentReviewAccess(): ContentReviewStudioAccess {
+  return { ...EMPTY_CONTENT_REVIEW_ACCESS };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -148,6 +177,27 @@ function dailyQuotesFrom(value: unknown): DailyQuotesStudioAccess {
   };
 }
 
+function contentReviewFrom(value: unknown): ContentReviewStudioAccess {
+  if (!isRecord(value)) return emptyContentReviewAccess();
+  return {
+    can_review: value.can_review === true,
+    can_publish: value.can_publish === true,
+    can_confirm_safety: value.can_confirm_safety === true,
+    can_approve_safety_profiles: value.can_approve_safety_profiles === true,
+    can_edit_safety_drafts: value.can_edit_safety_drafts === true,
+  };
+}
+
+function hasAnyContentReviewPerm(access: ContentReviewStudioAccess): boolean {
+  return (
+    access.can_review ||
+    access.can_publish ||
+    access.can_confirm_safety ||
+    access.can_approve_safety_profiles ||
+    access.can_edit_safety_drafts
+  );
+}
+
 function denied(contract: StudioAccessContract, limits: StudioPublishingLimits = EMPTY_LIMITS): ParsedStudioAccess {
   return {
     contract,
@@ -156,6 +206,7 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
     publishingLimits: limits,
     dailyDiscovery: emptyDailyDiscoveryAccess(),
     dailyQuotes: emptyDailyQuotesAccess(),
+    contentReview: emptyContentReviewAccess(),
   };
 }
 
@@ -189,6 +240,13 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
  * - A missing property is closed (older backends).
  * - Either boolean true grants area entry when Studio `enabled` is true.
  * - Daily Quotes perms never grant Daily Discovery or creator capabilities.
+ *
+ * Content Review:
+ * - Read from `studio_access.content_review` (not from `capabilities`).
+ * - A missing property is closed (older backends).
+ * - Session queue/detail: `can_review` or `can_publish`.
+ * - Safety library: any content-review / safety permission flag.
+ * - Content Review perms never grant creator capabilities or other ops areas.
  */
 export function parseStudioAccess(
   bootstrap: StudioBootstrapResponse | null | undefined,
@@ -199,6 +257,7 @@ export function parseStudioAccess(
   const limits = publishingLimitsFrom(access);
   const dailyDiscovery = dailyDiscoveryFrom(access.daily_discovery);
   const dailyQuotes = dailyQuotesFrom(access.daily_quotes);
+  const contentReview = contentReviewFrom(access.content_review);
 
   if (!Object.prototype.hasOwnProperty.call(access, 'capabilities')) {
     const legacyCreator = access.is_studio_creator === true;
@@ -207,7 +266,8 @@ export function parseStudioAccess(
       dailyDiscovery.can_edit ||
       dailyDiscovery.can_publish ||
       dailyQuotes.can_edit ||
-      dailyQuotes.can_publish;
+      dailyQuotes.can_publish ||
+      hasAnyContentReviewPerm(contentReview);
     return {
       contract: 'legacy',
       enabled,
@@ -215,6 +275,7 @@ export function parseStudioAccess(
       publishingLimits: limits,
       dailyDiscovery: enabled ? dailyDiscovery : emptyDailyDiscoveryAccess(),
       dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
+      contentReview: enabled ? contentReview : emptyContentReviewAccess(),
     };
   }
 
@@ -227,6 +288,7 @@ export function parseStudioAccess(
     publishingLimits: limits,
     dailyDiscovery: enabled ? dailyDiscovery : emptyDailyDiscoveryAccess(),
     dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
+    contentReview: enabled ? contentReview : emptyContentReviewAccess(),
   };
 }
 
@@ -297,6 +359,30 @@ export function hasDailyQuotesStudioAccess(
 ): boolean {
   if (!access?.enabled) return false;
   return access.dailyQuotes.can_edit === true || access.dailyQuotes.can_publish === true;
+}
+
+/**
+ * Guided-session Content Review queue/detail entry: Studio enabled and
+ * either review or publish.
+ */
+export function hasContentReviewStudioAccess(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'contentReview'> | null | undefined,
+): boolean {
+  if (!access?.enabled) return false;
+  return (
+    access.contentReview.can_review === true || access.contentReview.can_publish === true
+  );
+}
+
+/**
+ * Safety profile library entry: any content-review / safety permission.
+ * Safety editors/approvers may enter without session review rights.
+ */
+export function hasSafetyLibraryStudioAccess(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'contentReview'> | null | undefined,
+): boolean {
+  if (!access?.enabled) return false;
+  return hasAnyContentReviewPerm(access.contentReview);
 }
 
 export async function fetchStudioBootstrap(token: string): Promise<StudioBootstrapResponse> {

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import { hasDailyDiscoveryStudioAccess } from '@/lib/api/studioBootstrap';
+import { CONTENT_MANAGEMENT_HREF } from '@/lib/studio/studioAreas';
 
 /**
  * Blocks Daily Discovery screens until edit or publish is granted.
@@ -22,7 +23,7 @@ export default function DailyDiscoveryCapabilityGate({ children }: { children: R
           <div className="studio-session-list__empty">
             <p className="studio-session-list__empty-title">{t('unavailableTitle')}</p>
             <p className="studio-session-list__empty-text">{t('unavailableBody')}</p>
-            <Link href="/studio" className="studio-form-page__back">
+            <Link href={CONTENT_MANAGEMENT_HREF} className="studio-form-page__back">
               <span className="studio-back-arrow" aria-hidden>
                 ←
               </span>{' '}
