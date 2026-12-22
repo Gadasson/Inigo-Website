@@ -1,4 +1,5 @@
 import { studioFetch, StudioApiError } from '@/lib/api/studioApiClient';
+import type { CreatorEditorialSummary } from '@/lib/studio/contentReviewLifecycle';
 import type { TimeSuitabilityValue } from '@/lib/studio/timeSuitability';
 
 const BASE = '/api/studio/guided-sessions';
@@ -116,6 +117,8 @@ export type StudioGuidedSession = {
   updated_at?: string;
   /** Latest replacement on detail. Absent from public/mobile payloads. */
   media_replacement?: StudioMediaReplacement | null;
+  editorial_status?: string | null;
+  editorial?: CreatorEditorialSummary | null;
 };
 
 export type AttachGuidedSessionMediaPayload = {
@@ -146,6 +149,7 @@ export type UpdateGuidedSessionDraftPayload = Partial<{
   time_suitability: TimeSuitabilityValue[];
   practice_start_audio_seconds: number | null;
   practice_start_video_seconds: number | null;
+  expected_updated_at: string;
 }>;
 
 type StudioGuidedSessionListResponse =
@@ -153,19 +157,79 @@ type StudioGuidedSessionListResponse =
   | { sessions: StudioGuidedSession[] }
   | { results: StudioGuidedSession[] };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+export function parseCreatorEditorial(value: unknown): CreatorEditorialSummary | null {
+  if (!isRecord(value)) return null;
+  const historyRaw = Array.isArray(value.history) ? value.history : [];
+  return {
+    editorial_status: asString(value.editorial_status),
+    review_round:
+      typeof value.review_round === 'number' && Number.isInteger(value.review_round)
+        ? value.review_round
+        : null,
+    feedback: asString(value.feedback),
+    feedback_at: asString(value.feedback_at),
+    can_edit: value.can_edit === true,
+    can_resubmit: value.can_resubmit === true,
+    history: historyRaw
+      .filter((event): event is Record<string, unknown> => isRecord(event) && typeof event.kind === 'string')
+      .map((event) => ({
+        kind: String(event.kind),
+        review_round:
+          typeof event.review_round === 'number' && Number.isInteger(event.review_round)
+            ? event.review_round
+            : null,
+        message: asString(event.message) ?? '',
+        created_at: asString(event.created_at),
+      })),
+  };
+}
+
+const CREATOR_OMITTED_EDITORIAL_IDENTITY_FIELDS = [
+  'last_reviewer_user_id',
+  'last_reviewer_display_name',
+  'reviewer_user_id',
+  'reviewer_display_name',
+  'author_user_id',
+  'author_display_name',
+  'actor_user_id',
+  'actor_display_name',
+] as const;
+
+export function parseStudioGuidedSession(value: unknown): StudioGuidedSession | null {
+  if (!isRecord(value) || typeof value.id !== 'number') return null;
+  const session = { ...(value as StudioGuidedSession) } as StudioGuidedSession &
+    Record<string, unknown>;
+  for (const field of CREATOR_OMITTED_EDITORIAL_IDENTITY_FIELDS) {
+    delete session[field];
+  }
+  const editorial = parseCreatorEditorial(value.editorial);
+  return {
+    ...session,
+    editorial_status: asString(value.editorial_status) ?? editorial?.editorial_status ?? null,
+    editorial,
+  };
+}
+
 /** Backend list endpoint returns `{ sessions: [...] }` (not DRF default `results`). */
 function normalizeGuidedSessionList(data: unknown): StudioGuidedSession[] {
-  if (Array.isArray(data)) return data;
-  if (data && typeof data === 'object') {
-    const record = data as Record<string, unknown>;
-    if (Array.isArray(record.sessions)) {
-      return record.sessions as StudioGuidedSession[];
-    }
-    if (Array.isArray(record.results)) {
-      return record.results as StudioGuidedSession[];
-    }
-  }
-  return [];
+  const raw = Array.isArray(data)
+    ? data
+    : isRecord(data) && Array.isArray(data.sessions)
+      ? data.sessions
+      : isRecord(data) && Array.isArray(data.results)
+        ? data.results
+        : [];
+  return raw
+    .map(parseStudioGuidedSession)
+    .filter((session): session is StudioGuidedSession => session != null);
 }
 
 async function withToken<T>(
@@ -182,25 +246,31 @@ export async function createGuidedSessionDraft(
   payload: CreateGuidedSessionDraftPayload,
   token: string | null,
 ): Promise<StudioGuidedSession> {
-  return withToken(token, (authToken) =>
-    studioFetch<StudioGuidedSession>(`${BASE}/`, {
+  return withToken(token, async (authToken) => {
+    const response = await studioFetch<unknown>(`${BASE}/`, {
       method: 'POST',
       body: payload,
       token: authToken,
-    }),
-  );
+    });
+    const parsed = parseStudioGuidedSession(response);
+    if (!parsed) throw new StudioApiError('Invalid session payload.', 500, response);
+    return parsed;
+  });
 }
 
 export async function getGuidedSession(
   id: number,
   token: string | null,
 ): Promise<StudioGuidedSession> {
-  return withToken(token, (authToken) =>
-    studioFetch<StudioGuidedSession>(`${BASE}/${id}/`, {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<unknown>(`${BASE}/${id}/`, {
       method: 'GET',
       token: authToken,
-    }),
-  );
+    });
+    const parsed = parseStudioGuidedSession(payload);
+    if (!parsed) throw new StudioApiError('Invalid session payload.', 500, payload);
+    return parsed;
+  });
 }
 
 export async function updateGuidedSessionDraft(
@@ -208,20 +278,23 @@ export async function updateGuidedSessionDraft(
   payload: UpdateGuidedSessionDraftPayload,
   token: string | null,
 ): Promise<StudioGuidedSession> {
-  return withToken(token, (authToken) =>
-    studioFetch<StudioGuidedSession>(`${BASE}/${id}/`, {
+  return withToken(token, async (authToken) => {
+    const response = await studioFetch<unknown>(`${BASE}/${id}/`, {
       method: 'PATCH',
       body: payload,
       token: authToken,
-    }),
-  );
+    });
+    const parsed = parseStudioGuidedSession(response);
+    if (!parsed) throw new StudioApiError('Invalid session payload.', 500, response);
+    return parsed;
+  });
 }
 
 export async function listGuidedSessions(
   token: string | null,
 ): Promise<StudioGuidedSession[]> {
   return withToken(token, async (authToken) => {
-    const data = await studioFetch<StudioGuidedSessionListResponse>(`${BASE}/`, {
+    const data = await studioFetch<StudioGuidedSessionListResponse | unknown>(`${BASE}/`, {
       method: 'GET',
       token: authToken,
     });
@@ -238,13 +311,16 @@ export async function attachGuidedSessionMedia(
   payload: AttachGuidedSessionMediaPayload,
   token: string | null,
 ): Promise<StudioGuidedSession> {
-  return withToken(token, (authToken) =>
-    studioFetch<StudioGuidedSession>(`${BASE}/${id}/attach-media/`, {
+  return withToken(token, async (authToken) => {
+    const response = await studioFetch<unknown>(`${BASE}/${id}/attach-media/`, {
       method: 'POST',
       body: payload,
       token: authToken,
-    }),
-  );
+    });
+    const parsed = parseStudioGuidedSession(response);
+    if (!parsed) throw new StudioApiError('Invalid session payload.', 500, response);
+    return parsed;
+  });
 }
 
 export async function detachGuidedSessionMedia(
@@ -252,13 +328,16 @@ export async function detachGuidedSessionMedia(
   mediaRole: AttachGuidedSessionMediaPayload['media_role'],
   token: string | null,
 ): Promise<StudioGuidedSession> {
-  return withToken(token, (authToken) =>
-    studioFetch<StudioGuidedSession>(`${BASE}/${id}/detach-media/`, {
+  return withToken(token, async (authToken) => {
+    const response = await studioFetch<unknown>(`${BASE}/${id}/detach-media/`, {
       method: 'POST',
       body: { media_role: mediaRole },
       token: authToken,
-    }),
-  );
+    });
+    const parsed = parseStudioGuidedSession(response);
+    if (!parsed) throw new StudioApiError('Invalid session payload.', 500, response);
+    return parsed;
+  });
 }
 
 /** Re-queue a failed video optimization (empty body). Returns updated session detail. */
@@ -266,12 +345,15 @@ export async function retryGuidedSessionVideoOptimization(
   id: number,
   token: string | null,
 ): Promise<StudioGuidedSession> {
-  return withToken(token, (authToken) =>
-    studioFetch<StudioGuidedSession>(`${BASE}/${id}/retry-video-optimization/`, {
+  return withToken(token, async (authToken) => {
+    const response = await studioFetch<unknown>(`${BASE}/${id}/retry-video-optimization/`, {
       method: 'POST',
       token: authToken,
-    }),
-  );
+    });
+    const parsed = parseStudioGuidedSession(response);
+    if (!parsed) throw new StudioApiError('Invalid session payload.', 500, response);
+    return parsed;
+  });
 }
 
 export type StartMediaReplacementPayload = {
@@ -378,10 +460,30 @@ export async function publishGuidedSession(
   id: number,
   token: string | null,
 ): Promise<StudioGuidedSession> {
-  return withToken(token, (authToken) =>
-    studioFetch<StudioGuidedSession>(`${BASE}/${id}/publish/`, {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<unknown>(`${BASE}/${id}/publish/`, {
       method: 'POST',
       token: authToken,
-    }),
-  );
+    });
+    const parsed = parseStudioGuidedSession(payload);
+    if (!parsed) throw new StudioApiError('Invalid session payload.', 500, payload);
+    return parsed;
+  });
+}
+
+export async function resubmitGuidedSession(
+  id: number,
+  body: { expected_updated_at: string; message?: string },
+  token: string | null,
+): Promise<StudioGuidedSession> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<unknown>(`${BASE}/${id}/resubmit/`, {
+      method: 'POST',
+      body,
+      token: authToken,
+    });
+    const parsed = parseStudioGuidedSession(payload);
+    if (!parsed) throw new StudioApiError('Invalid session payload.', 500, payload);
+    return parsed;
+  });
 }

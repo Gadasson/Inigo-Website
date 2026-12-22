@@ -1,8 +1,13 @@
 import { studioFetch } from '@/lib/api/studioApiClient';
 import {
+  parseContentReviewEditorialSummary,
   parseContentReviewPermissions,
+  parseContentReviewPublicationContract,
   parseContentReviewReadiness,
+  type ContentReviewEditorialSummary,
   type ContentReviewPermissions,
+  type ContentReviewPermittedActions,
+  type ContentReviewPublicationContract,
   type ContentReviewReadinessReport,
   type ContentReviewStatus,
 } from '@/lib/api/studioContentReview';
@@ -214,10 +219,15 @@ export type PracticeFlowValidationProblem = {
   session_id?: string;
 };
 
+export type PracticeFlowEditorialPermittedActions = ContentReviewEditorialSummary['permitted_actions'];
+
 export type PracticeFlowResponse = {
   id: number;
   session_id: string;
   review_status: ContentReviewStatus;
+  editorial_status: string | null;
+  editorial: ContentReviewEditorialSummary | null;
+  permitted_actions: PracticeFlowEditorialPermittedActions | null;
   permissions: ContentReviewPermissions;
   editorial_question: {
     id: string;
@@ -241,6 +251,7 @@ export type PracticeFlowResponse = {
   resolved_recommended_next_sessions: PracticeFlowResolvedSession[];
   validation_problems: PracticeFlowValidationProblem[];
   concurrency: { expected_updated_at: string; token_field: string };
+  publication: ContentReviewPublicationContract | null;
   readiness: ContentReviewReadinessReport & {
     practice_flow_section?: {
       key?: string;
@@ -267,6 +278,7 @@ export type PracticeFlowPatchBody = Partial<{
   recommended_next_session_ids: string[];
   clear_scoring_metadata: boolean;
   clear_recommendations: boolean;
+  flow_reconfirmed: true;
 }> & {
   expected_updated_at: string;
 };
@@ -393,6 +405,34 @@ function parseConcurrency(value: unknown): { expected_updated_at: string; token_
   };
 }
 
+function parsePracticeFlowPermittedActions(
+  value: unknown,
+): PracticeFlowEditorialPermittedActions | null {
+  if (!isRecord(value)) return null;
+  return {
+    start_review: value.start_review === true,
+    request_changes: value.request_changes === true,
+    reject: value.reject === true,
+    publish: value.publish === true,
+    add_note: value.add_note === true,
+    edit_editorial_metadata: value.edit_editorial_metadata === true,
+  };
+}
+
+function overlayPracticeFlowPermissions(
+  permissions: ContentReviewPermissions,
+  permittedActions: unknown,
+): ContentReviewPermissions {
+  if (!isRecord(permittedActions)) return permissions;
+  const nextActions = { ...permissions.permitted_actions };
+  for (const key of Object.keys(nextActions) as Array<keyof ContentReviewPermittedActions>) {
+    if (typeof permittedActions[key] === 'boolean') {
+      nextActions[key] = permittedActions[key];
+    }
+  }
+  return { ...permissions, permitted_actions: nextActions };
+}
+
 export function parseEditorialMetadataResponse(value: unknown): EditorialMetadataResponse {
   const source = isRecord(value) ? value : {};
   const safety = isRecord(source.safety) ? source.safety : {};
@@ -504,11 +544,28 @@ export function parsePracticeFlowResponse(value: unknown): PracticeFlowResponse 
     };
   }
 
+  const editorial = parseContentReviewEditorialSummary(source.editorial);
+  const permittedActions =
+    parsePracticeFlowPermittedActions(source.permitted_actions) ??
+    editorial?.permitted_actions ??
+    null;
+  const editorialWithActions =
+    editorial && permittedActions
+      ? { ...editorial, permitted_actions: permittedActions }
+      : editorial;
+
   return {
     id: asNumber(source.id) ?? 0,
     session_id: asString(source.session_id) ?? '',
     review_status: asString(source.review_status) ?? 'pending_review',
-    permissions: parseContentReviewPermissions(source.permissions),
+    editorial_status:
+      asString(source.editorial_status) ?? editorialWithActions?.editorial_status ?? null,
+    editorial: editorialWithActions,
+    permitted_actions: permittedActions,
+    permissions: overlayPracticeFlowPermissions(
+      parseContentReviewPermissions(source.permissions),
+      source.permitted_actions,
+    ),
     editorial_question: {
       id: asString(question.id) ?? 'practice_flow_suitability',
       prompt_en: asString(question.prompt_en),
@@ -545,6 +602,9 @@ export function parsePracticeFlowResponse(value: unknown): PracticeFlowResponse 
     ),
     validation_problems: parseValidationProblems(source.validation_problems),
     concurrency: parseConcurrency(source.concurrency),
+    publication: isRecord(source.publication)
+      ? parseContentReviewPublicationContract(source.publication)
+      : null,
     readiness,
   };
 }
@@ -620,9 +680,16 @@ export async function patchPracticeFlow(
 ): Promise<PracticeFlowResponse> {
   return withToken(token, async (authToken) => {
     // Never send flow_eligible — server-derived only.
-    const { ...safeBody } = body as PracticeFlowPatchBody & { flow_eligible?: unknown };
+    const { ...safeBody } = body as PracticeFlowPatchBody & {
+      flow_eligible?: unknown;
+      flow_reconfirmed?: unknown;
+    };
     if ('flow_eligible' in safeBody) {
       delete (safeBody as { flow_eligible?: unknown }).flow_eligible;
+    }
+    // Only an explicit JSON boolean true may reconfirm. Omit every other value.
+    if (safeBody.flow_reconfirmed !== true) {
+      delete safeBody.flow_reconfirmed;
     }
     const payload = await studioFetch<unknown>(
       `${BASE}/guided-sessions/${sessionId}/practice-flow/`,

@@ -10,6 +10,11 @@ import {
   type ParsedStudioAccess,
 } from '@/lib/api/studioBootstrap';
 import { CONTENT_REVIEW_HREF } from '@/lib/studio/studioAreas';
+import {
+  EDITORIAL_QUEUE_AWAITING,
+  EDITORIAL_QUEUE_FILTERS,
+  LIFECYCLE_QUEUE_FILTERS,
+} from '@/lib/studio/contentReviewLifecycle';
 
 export const CONTENT_REVIEW_PAGE_SIZE = 20;
 export const CONTENT_REVIEW_SEARCH_DEBOUNCE_MS = 300;
@@ -24,7 +29,16 @@ export const CONTENT_REVIEW_STATUS_OPTIONS: ContentReviewStatus[] = [
   'unavailable',
 ];
 
+export const CONTENT_REVIEW_EDITORIAL_FILTER_OPTIONS = [
+  ...EDITORIAL_QUEUE_FILTERS,
+] as const;
+
+export const CONTENT_REVIEW_LIFECYCLE_FILTER_OPTIONS = [
+  ...LIFECYCLE_QUEUE_FILTERS,
+] as const;
+
 export type ContentReviewQueueFilterState = {
+  editorial_status: string;
   review_status: string;
   language: string;
   creator: string;
@@ -33,7 +47,8 @@ export type ContentReviewQueueFilterState = {
 };
 
 export const DEFAULT_CONTENT_REVIEW_FILTERS: ContentReviewQueueFilterState = {
-  review_status: 'pending_review',
+  editorial_status: EDITORIAL_QUEUE_AWAITING,
+  review_status: '',
   language: '',
   creator: '',
   q: '',
@@ -101,9 +116,22 @@ export function formatContentReviewDuration(
   return null;
 }
 
+function isEditorialFilter(value: string | undefined): boolean {
+  return Boolean(
+    value && (CONTENT_REVIEW_EDITORIAL_FILTER_OPTIONS as readonly string[]).includes(value),
+  );
+}
+
+function isLifecycleFilter(value: string | undefined): boolean {
+  return Boolean(
+    value && (CONTENT_REVIEW_LIFECYCLE_FILTER_OPTIONS as readonly string[]).includes(value),
+  );
+}
+
 export function parseContentReviewQueueSearchParams(
   searchParams: URLSearchParams | { get(name: string): string | null },
 ): ContentReviewQueueFilterState {
+  const editorialStatus = searchParams.get('editorial_status')?.trim();
   const reviewStatus = searchParams.get('review_status')?.trim();
   const language = searchParams.get('language')?.trim() ?? '';
   const creator = searchParams.get('creator')?.trim() ?? '';
@@ -111,11 +139,30 @@ export function parseContentReviewQueueSearchParams(
   const pageRaw = Number(searchParams.get('page') ?? '1');
   const page = Number.isFinite(pageRaw) && pageRaw > 0 ? Math.floor(pageRaw) : 1;
 
+  if (isLifecycleFilter(reviewStatus) && !isEditorialFilter(editorialStatus)) {
+    return {
+      editorial_status: '',
+      review_status: reviewStatus ?? '',
+      language: language === 'en' || language === 'he' ? language : '',
+      creator,
+      q,
+      page,
+    };
+  }
+
+  let nextEditorial = DEFAULT_CONTENT_REVIEW_FILTERS.editorial_status;
+  if (isEditorialFilter(editorialStatus)) {
+    nextEditorial = editorialStatus ?? DEFAULT_CONTENT_REVIEW_FILTERS.editorial_status;
+  } else if (reviewStatus === 'pending_review') {
+    // Phase 4A return paths used review_status=pending_review. Map to the active queue.
+    nextEditorial = EDITORIAL_QUEUE_AWAITING;
+  } else if (reviewStatus === 'live' || reviewStatus === 'draft') {
+    nextEditorial = reviewStatus;
+  }
+
   return {
-    review_status:
-      reviewStatus && CONTENT_REVIEW_STATUS_OPTIONS.includes(reviewStatus)
-        ? reviewStatus
-        : DEFAULT_CONTENT_REVIEW_FILTERS.review_status,
+    editorial_status: nextEditorial,
+    review_status: '',
     language: language === 'en' || language === 'he' ? language : '',
     creator,
     q,
@@ -127,11 +174,13 @@ export function contentReviewQueueSearchParams(
   filters: ContentReviewQueueFilterState,
 ): URLSearchParams {
   const params = new URLSearchParams();
-  if (filters.review_status && filters.review_status !== 'pending_review') {
+  if (filters.review_status && isLifecycleFilter(filters.review_status)) {
     params.set('review_status', filters.review_status);
-  } else if (filters.review_status === 'pending_review') {
-    // Keep default explicit so returning from a session restores pending_review.
-    params.set('review_status', 'pending_review');
+  } else if (
+    filters.editorial_status &&
+    filters.editorial_status !== DEFAULT_CONTENT_REVIEW_FILTERS.editorial_status
+  ) {
+    params.set('editorial_status', filters.editorial_status);
   }
   if (filters.language) params.set('language', filters.language);
   if (filters.creator) params.set('creator', filters.creator);
@@ -149,14 +198,27 @@ export function contentReviewQueueHref(filters: ContentReviewQueueFilterState): 
 export function toContentReviewQueueApiParams(
   filters: ContentReviewQueueFilterState,
 ): ContentReviewQueueParams {
-  return {
-    review_status: filters.review_status || 'pending_review',
+  const params: ContentReviewQueueParams = {
     language: filters.language || undefined,
     creator: filters.creator || undefined,
     q: filters.q || undefined,
     page: filters.page,
     page_size: CONTENT_REVIEW_PAGE_SIZE,
   };
+  if (filters.review_status && isLifecycleFilter(filters.review_status)) {
+    params.review_status = filters.review_status;
+    return params;
+  }
+  if (
+    filters.editorial_status &&
+    filters.editorial_status !== EDITORIAL_QUEUE_AWAITING
+  ) {
+    params.editorial_status = filters.editorial_status;
+    return params;
+  }
+  // Default active queue: omit both filters so 4B backends use awaiting_review
+  // and older backends keep their own pending-review default.
+  return params;
 }
 
 export function resolveContentReviewReturnTo(

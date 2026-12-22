@@ -12,8 +12,9 @@ import {
   type ContentReviewQueueItem,
 } from '@/lib/api/studioContentReview';
 import {
+  CONTENT_REVIEW_EDITORIAL_FILTER_OPTIONS,
+  CONTENT_REVIEW_LIFECYCLE_FILTER_OPTIONS,
   CONTENT_REVIEW_SEARCH_DEBOUNCE_MS,
-  CONTENT_REVIEW_STATUS_OPTIONS,
   contentReviewQueueHref,
   creatorDisplayName,
   flowStateLabelKey,
@@ -25,6 +26,12 @@ import {
   toContentReviewQueueApiParams,
   type ContentReviewQueueFilterState,
 } from '@/lib/studio/contentReviewEditor';
+import {
+  EDITORIAL_QUEUE_AWAITING,
+  assignedLastReviewerLabel,
+  editorialQueueFilterLabelKey,
+  editorialStatusLabelKey,
+} from '@/lib/studio/contentReviewLifecycle';
 import { formatSessionDate } from '@/lib/studio/formatSessionDate';
 import { CONTENT_MANAGEMENT_HREF, contentReviewSessionHref } from '@/lib/studio/studioAreas';
 
@@ -36,10 +43,20 @@ function readinessClass(state: string | null | undefined): string {
 }
 
 function statusClass(status: string): string {
-  if (status === 'pending_review') return 'studio-dd-badge studio-dd-badge--draft';
+  if (status === 'pending_review' || status === 'in_review') {
+    return 'studio-dd-badge studio-dd-badge--draft';
+  }
+  if (status === 'resubmitted') return 'studio-dd-badge studio-dd-badge--resubmitted';
+  if (status === 'changes_requested') return 'studio-dd-badge studio-dd-badge--returned';
+  if (status === 'rejected') return 'studio-dd-badge studio-dd-badge--rejected';
   if (status === 'live') return 'studio-dd-badge studio-dd-badge--published';
   if (status === 'archived') return 'studio-dd-badge studio-dd-badge--archived';
   return 'studio-dd-badge studio-dd-badge--empty';
+}
+
+function queueFilterValue(filters: ContentReviewQueueFilterState): string {
+  if (filters.review_status) return `lifecycle:${filters.review_status}`;
+  return filters.editorial_status || EDITORIAL_QUEUE_AWAITING;
 }
 
 export default function ContentReviewQueue() {
@@ -136,7 +153,8 @@ export default function ContentReviewQueue() {
     Boolean(filters.q) ||
     Boolean(filters.creator) ||
     Boolean(filters.language) ||
-    filters.review_status !== 'pending_review';
+    Boolean(filters.review_status) ||
+    filters.editorial_status !== EDITORIAL_QUEUE_AWAITING;
 
   return (
     <main className="studio-workspace">
@@ -191,13 +209,33 @@ export default function ContentReviewQueue() {
           <label className="studio-form__field">
             <span>{t('filterStatus')}</span>
             <select
-              value={filters.review_status}
-              onChange={(event) =>
-                replaceFilters({ ...filters, review_status: event.target.value, page: 1 })
-              }
+              value={queueFilterValue(filters)}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value.startsWith('lifecycle:')) {
+                  replaceFilters({
+                    ...filters,
+                    review_status: value.slice('lifecycle:'.length),
+                    editorial_status: '',
+                    page: 1,
+                  });
+                  return;
+                }
+                replaceFilters({
+                  ...filters,
+                  editorial_status: value,
+                  review_status: '',
+                  page: 1,
+                });
+              }}
             >
-              {CONTENT_REVIEW_STATUS_OPTIONS.map((status) => (
+              {CONTENT_REVIEW_EDITORIAL_FILTER_OPTIONS.map((status) => (
                 <option key={status} value={status}>
+                  {t(editorialQueueFilterLabelKey(status))}
+                </option>
+              ))}
+              {CONTENT_REVIEW_LIFECYCLE_FILTER_OPTIONS.map((status) => (
+                <option key={status} value={`lifecycle:${status}`}>
                   {t(reviewStatusLabelKey(status))}
                 </option>
               ))}
@@ -264,6 +302,19 @@ export default function ContentReviewQueue() {
                   row.duration_seconds,
                 );
                 const updated = formatSessionDate(row.updated_at ?? undefined, locale);
+                const editorialStatus = row.editorial_status;
+                const statusLabel = editorialStatus
+                  ? t(editorialStatusLabelKey(editorialStatus))
+                  : t(reviewStatusLabelKey(row.review_status));
+                const originalSubmitted = formatSessionDate(
+                  row.original_submitted_at ?? undefined,
+                  locale,
+                );
+                const latestSubmitted = formatSessionDate(
+                  row.latest_submitted_at ?? undefined,
+                  locale,
+                );
+                const lastReviewer = assignedLastReviewerLabel(row, t('actors.teamFallback'));
                 return (
                   <li key={row.id}>
                     <Link
@@ -288,8 +339,8 @@ export default function ContentReviewQueue() {
                           <h2 className="studio-cr-queue__title">
                             {row.title.trim() || t('untitled')}
                           </h2>
-                          <span className={statusClass(row.review_status)}>
-                            {t(reviewStatusLabelKey(row.review_status))}
+                          <span className={statusClass(editorialStatus || row.review_status)}>
+                            {statusLabel}
                           </span>
                         </div>
                         <p className="studio-cr-queue__meta">
@@ -306,6 +357,26 @@ export default function ContentReviewQueue() {
                             .filter(Boolean)
                             .join(' · ')}
                         </p>
+                        {row.review_round ? (
+                          <p className="studio-cr-queue__updated">
+                            {t('lifecycle.round', { round: row.review_round })}
+                          </p>
+                        ) : null}
+                        {originalSubmitted ? (
+                          <p className="studio-cr-queue__updated">
+                            {t('lifecycle.originalSubmitted', { date: originalSubmitted })}
+                          </p>
+                        ) : null}
+                        {latestSubmitted && latestSubmitted !== originalSubmitted ? (
+                          <p className="studio-cr-queue__updated">
+                            {t('lifecycle.latestSubmitted', { date: latestSubmitted })}
+                          </p>
+                        ) : null}
+                        {lastReviewer ? (
+                          <p className="studio-cr-queue__updated">
+                            {t('lifecycle.lastReviewedBy', { name: lastReviewer })}
+                          </p>
+                        ) : null}
                         {updated ? (
                           <p className="studio-cr-queue__updated">
                             {t('lastUpdated', { date: updated })}

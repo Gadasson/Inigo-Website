@@ -43,6 +43,10 @@ describe('content review workspace dirty flags', () => {
     assert.equal(isSafetyStepDirty({ assignmentDirty: false, editorDirty: false }), false);
     assert.equal(isSafetyStepDirty({ assignmentDirty: true, editorDirty: false }), true);
     assert.equal(isSafetyStepDirty({ assignmentDirty: false, editorDirty: true }), true);
+    assert.equal(
+      isSafetyStepDirty({ assignmentDirty: false, editorDirty: false, editorOpen: true }),
+      true,
+    );
   });
 });
 

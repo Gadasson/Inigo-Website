@@ -42,16 +42,20 @@ import {
   sessionConcurrencyTokenFromSafety,
 } from '@/lib/studio/contentReviewWorkspace';
 import { formatSessionDate as formatDate } from '@/lib/studio/formatSessionDate';
+import { metadataEditableForLifecycle } from '@/lib/studio/contentReviewMetadataEditor';
 
 type Props = {
   sessionId: number | string;
   reviewStatus: ContentReviewStatus;
+  editorialStatus?: string | null;
   initialAssignments: ContentReviewSafetyAssignment[];
   initialSafetyState: string | null;
   initialReviewedAt: string | null;
   initialCatalogRevision: number | null;
   permissions: ContentReviewPermissions;
   registerDirty?: (dirty: boolean) => void;
+  registerBusy?: (busy: boolean) => void;
+  registerConflict?: (conflict: boolean) => void;
   onSafetyUpdated: (payload: {
     assignments: ContentReviewSafetyAssignment[];
     safety_review_state: string | null;
@@ -68,12 +72,15 @@ type EditorMode = 'create' | 'edit-draft' | 'clone' | 'new-version';
 export default function ContentReviewSafetyStep({
   sessionId,
   reviewStatus,
+  editorialStatus,
   initialAssignments,
   initialSafetyState,
   initialReviewedAt,
   initialCatalogRevision,
   permissions,
   registerDirty,
+  registerBusy,
+  registerConflict,
   onSafetyUpdated,
 }: Props) {
   const t = useTranslations('contentReview');
@@ -106,15 +113,27 @@ export default function ContentReviewSafetyStep({
   const canEditDrafts = canEditSafetyDrafts(permissions);
   const canApprove = canApproveSafetyProfiles(permissions);
   const canPreviewDrafts = canViewSafetyDrafts(permissions);
-  const pendingOnly = reviewStatus === 'pending_review';
+  const pendingOnly = metadataEditableForLifecycle(reviewStatus, editorialStatus);
   const dirty = isSafetyAssignmentSelectionDirty(selectedIds, baselineIds);
-  const stepDirty = isSafetyStepDirty({ assignmentDirty: dirty, editorDirty });
+  const stepDirty = isSafetyStepDirty({
+    assignmentDirty: dirty,
+    editorDirty,
+    editorOpen,
+  });
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
   useEffect(() => {
     registerDirty?.(stepDirty);
   }, [stepDirty, registerDirty]);
+
+  useEffect(() => {
+    registerBusy?.(busy);
+  }, [busy, registerBusy]);
+
+  useEffect(() => {
+    registerConflict?.(conflict);
+  }, [conflict, registerConflict]);
 
   useEffect(() => {
     setSafetyState(initialSafetyState);

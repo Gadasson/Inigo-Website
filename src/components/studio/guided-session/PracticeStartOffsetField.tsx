@@ -8,6 +8,7 @@ import {
   type StudioGuidedSession,
 } from '@/lib/api/studioGuidedSessions';
 import { parseStudioApiError } from '@/lib/studio/parseStudioApiError';
+import { creatorReturnedPatchToken } from '@/lib/studio/creatorEditorial';
 import type { OnGuidedSessionMediaUpdated } from '@/lib/studio/guidedSessionMediaTypes';
 import {
   formatPracticeStartMmInput,
@@ -78,9 +79,12 @@ export default function PracticeStartOffsetField({
     setError(null);
     try {
       const token = await getIdToken();
+      const returnedToken = creatorReturnedPatchToken(session);
       const updated = await updateGuidedSessionDraft(
         session.id,
-        { [serverField]: nextSeconds },
+        returnedToken
+          ? { [serverField]: nextSeconds, expected_updated_at: returnedToken }
+          : { [serverField]: nextSeconds },
         token,
       );
       onSessionUpdated(updated);

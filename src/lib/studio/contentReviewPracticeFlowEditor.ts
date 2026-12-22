@@ -124,6 +124,57 @@ export function buildPracticeFlowPatch(
   return patch;
 }
 
+/**
+ * Explicit reconfirmation of existing valid Flow choices.
+ * Sends the current decision, scoring, and flow_reconfirmed: true even when
+ * nothing changed. Ordinary saves must not use this builder.
+ */
+export function buildPracticeFlowReconfirmationPatch(
+  current: PracticeFlowEditorForm,
+  expectedUpdatedAt: string,
+): PracticeFlowPatchBody | null {
+  if (!canPersistPracticeFlowDecision(current)) return null;
+  if (current.decision !== 'suitable' && current.decision !== 'not_suitable') {
+    return null;
+  }
+  const patch: PracticeFlowPatchBody = {
+    expected_updated_at: expectedUpdatedAt,
+    flow_curation_state: current.decision,
+    flow_reconfirmed: true,
+  };
+  if (current.decision === 'suitable') {
+    patch.flow_roles = [...current.flow_roles];
+    patch.energy_direction = current.energy_direction;
+    patch.intensity = current.intensity;
+  }
+  patch.recommended_next_categories = [...current.recommended_next_categories];
+  patch.avoid_after_categories = [...current.avoid_after_categories];
+  patch.recommended_next_session_ids = [...current.recommended_next_session_ids];
+  return patch;
+}
+
+export function practiceFlowSaveBlockedByReconfirmation(options: {
+  reconfirmationRequired: boolean;
+  scoringChanged: boolean;
+  recommendationOnlyChange: boolean;
+}): boolean {
+  if (!options.reconfirmationRequired) return false;
+  if (options.scoringChanged) return false;
+  return options.recommendationOnlyChange || !options.scoringChanged;
+}
+
+export function practiceFlowScoringChanged(
+  baseline: PracticeFlowEditorForm,
+  current: PracticeFlowEditorForm,
+): boolean {
+  return (
+    baseline.decision !== current.decision ||
+    JSON.stringify(baseline.flow_roles) !== JSON.stringify(current.flow_roles) ||
+    baseline.energy_direction !== current.energy_direction ||
+    baseline.intensity !== current.intensity
+  );
+}
+
 export function toggleOrderedId(ids: string[], id: string): string[] {
   if (ids.includes(id)) return ids.filter((item) => item !== id);
   return [...ids, id];

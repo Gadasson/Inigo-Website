@@ -22,7 +22,9 @@ type Props = {
   canReplaceLiveCover?: boolean;
   onSessionUpdated: OnGuidedSessionMediaUpdated;
   onSessionPublished: (session: StudioGuidedSession) => void;
+  onSessionResubmitted?: (session: StudioGuidedSession) => void;
   onMediaActivityChange?: (activity: GuidedSessionMediaActivity) => void;
+  mediaBusy?: boolean;
 };
 
 /**
@@ -42,7 +44,9 @@ export default function GuidedSessionWorkspaceTabs({
   canReplaceLiveCover = false,
   onSessionUpdated,
   onSessionPublished,
+  onSessionResubmitted,
   onMediaActivityChange,
+  mediaBusy = false,
 }: Props) {
   const showMediaPane =
     activeSection === 'media' || activeSection === 'preview' || activeSection === 'share';
@@ -68,12 +72,15 @@ export default function GuidedSessionWorkspaceTabs({
 
       {activeSection === 'share' ? (
         <GuidedSessionShareSection
+          session={session}
           sessionId={sessionId}
           sessionSlug={session.session_id}
           status={status}
           isAvailable={session.is_available ?? false}
           readiness={readiness}
+          mediaBusy={mediaBusy}
           onSessionPublished={onSessionPublished}
+          onSessionResubmitted={onSessionResubmitted ?? onSessionPublished}
         />
       ) : null}
     </>

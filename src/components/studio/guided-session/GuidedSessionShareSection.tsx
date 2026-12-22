@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import {
+  getGuidedSession,
   publishGuidedSession,
+  resubmitGuidedSession,
   type StudioGuidedSession,
 } from '@/lib/api/studioGuidedSessions';
 import { StudioApiError } from '@/lib/api/studioApiClient';
@@ -18,14 +20,27 @@ import {
 import type { WorkspaceReadiness } from '@/lib/studio/workspaceReadiness';
 import WorkspaceReadinessChecklist from '@/components/studio/workspace/WorkspaceReadinessChecklist';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
+import {
+  creatorCanOpenResubmit,
+  creatorSessionEditorialStatus,
+  creatorSessionIsRejected,
+} from '@/lib/studio/creatorEditorial';
+import {
+  buildResubmitBody,
+  lifecycleErrorMessageKey,
+  shouldReconcileUncertainEditorialMutation,
+} from '@/lib/studio/contentReviewLifecycle';
 
 type Props = {
+  session: StudioGuidedSession;
   sessionId: number;
   sessionSlug: string;
   status: string;
   isAvailable: boolean;
   readiness: WorkspaceReadiness;
+  mediaBusy?: boolean;
   onSessionPublished: (session: StudioGuidedSession) => void;
+  onSessionResubmitted?: (session: StudioGuidedSession) => void;
 };
 
 function publicSessionPath(slug: string): string {
@@ -33,15 +48,19 @@ function publicSessionPath(slug: string): string {
 }
 
 export default function GuidedSessionShareSection({
+  session,
   sessionId,
   sessionSlug,
   status,
   isAvailable,
   readiness,
+  mediaBusy = false,
   onSessionPublished,
+  onSessionResubmitted,
 }: Props) {
   const { getIdToken } = useAuth();
   const t = useTranslations('publish');
+  const tReview = useTranslations('contentReview');
   const locale = useLocale();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -49,11 +68,21 @@ export default function GuidedSessionShareSection({
   const [publishControlError, setPublishControlError] = useState<PublishControlError | null>(null);
   const [publishedSlug, setPublishedSlug] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [creatorMessage, setCreatorMessage] = useState('');
+  const [resubmitSuccess, setResubmitSuccess] = useState(false);
 
-  const isDraft = status === 'draft';
-  const isSubmitted = status === 'available' && !isAvailable;
+  const editorialStatus = creatorSessionEditorialStatus(session);
+  const isRejected = creatorSessionIsRejected(session);
+  const canResubmit = creatorCanOpenResubmit(session);
+  const isDraft = status === 'draft' && !canResubmit && !isRejected;
+  const isSubmitted =
+    (status === 'available' && !isAvailable && !canResubmit && !isRejected) ||
+    editorialStatus === 'pending_review' ||
+    editorialStatus === 'in_review' ||
+    editorialStatus === 'resubmitted';
   const isLive = status === 'available' && isAvailable;
   const { publishable } = readiness;
+  const pendingWork = mediaBusy || !publishable;
 
   const slug = publishedSlug ?? sessionSlug;
   const publicPath = slug ? publicSessionPath(slug) : null;
@@ -96,6 +125,58 @@ export default function GuidedSessionShareSection({
         setPublishError(parseStudioApiError(err));
       }
       setConfirmOpen(false);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const onConfirmResubmit = async () => {
+    const expected = session.updated_at;
+    if (!expected || pendingWork) return;
+    setPublishing(true);
+    setPublishError(null);
+    setPublishControlError(null);
+    try {
+      const token = await getIdToken();
+      const updated = await resubmitGuidedSession(
+        sessionId,
+        buildResubmitBody(expected, creatorMessage),
+        token,
+      );
+      onSessionResubmitted?.(updated);
+      setResubmitSuccess(true);
+      setConfirmOpen(false);
+      setCreatorMessage('');
+    } catch (err) {
+      const controlError = parsePublishControlError(err);
+      if (controlError) {
+        setPublishControlError(controlError);
+        setConfirmOpen(false);
+      } else if (shouldReconcileUncertainEditorialMutation(err)) {
+        try {
+          const token = await getIdToken();
+          const refreshed = await getGuidedSession(sessionId, token);
+          if (creatorSessionEditorialStatus(refreshed) === 'resubmitted') {
+            onSessionResubmitted?.(refreshed);
+            setResubmitSuccess(true);
+            setConfirmOpen(false);
+            return;
+          }
+        } catch {
+          // Keep the original error if refresh fails.
+        }
+        setPublishError(tReview('lifecycle.errors.unknown'));
+        setConfirmOpen(false);
+      } else if (err instanceof StudioApiError && err.body && typeof err.body === 'object') {
+        const code = 'code' in err.body ? String((err.body as { code?: string }).code ?? '') : '';
+        setPublishError(
+          code ? tReview(lifecycleErrorMessageKey(code) as never) : parseStudioApiError(err),
+        );
+        setConfirmOpen(false);
+      } else {
+        setPublishError(parseStudioApiError(err));
+        setConfirmOpen(false);
+      }
     } finally {
       setPublishing(false);
     }
@@ -154,6 +235,114 @@ export default function GuidedSessionShareSection({
             </div>
           )}
         </div>
+      </section>
+    );
+  }
+
+  if (isRejected) {
+    return (
+      <section className="creator-workspace__section" aria-labelledby="workspace-publish-heading">
+        <h2 id="workspace-publish-heading" className="creator-workspace__section-title">
+          {tReview('creator.rejectedTitle')}
+        </h2>
+        <div className="creator-workspace__published studio-cr-creator-banner--rejected" role="status">
+          {session.editorial?.feedback ? (
+            <p className="creator-workspace__published-text">{session.editorial.feedback}</p>
+          ) : (
+            <p className="creator-workspace__published-text">{tReview('creator.rejectedBody')}</p>
+          )}
+          <div className="creator-workspace__published-actions">
+            <Link href="/studio?tab=sessions" className="creator-workspace__published-btn">
+              {t('backToSessions')}
+            </Link>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (canResubmit || resubmitSuccess) {
+    return (
+      <section className="creator-workspace__section" aria-labelledby="workspace-publish-heading">
+        <h2 id="workspace-publish-heading" className="creator-workspace__section-title">
+          {tReview('creator.resubmitTitle')}
+        </h2>
+        {resubmitSuccess ? (
+          <div className="creator-workspace__published" role="status">
+            <p className="creator-workspace__published-title">{tReview('creator.resubmitSuccess')}</p>
+            <p className="creator-workspace__published-text">{tReview('creator.resubmitSuccessBody')}</p>
+            <div className="creator-workspace__published-actions">
+              <Link href="/studio?tab=sessions" className="creator-workspace__published-btn">
+                {t('backToSessions')}
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <>
+            {session.editorial?.feedback ? (
+              <div className="studio-cr-lifecycle__feedback">
+                <p className="studio-cr-block__title">{tReview('lifecycle.previousFeedback')}</p>
+                <p className="studio-cr-prose">{session.editorial.feedback}</p>
+              </div>
+            ) : null}
+            <p className="creator-workspace__section-lede">
+              {pendingWork ? t('notReadyLede') : tReview('creator.resubmitLede')}
+            </p>
+            <WorkspaceReadinessChecklist readiness={readiness} />
+            <label className="studio-form__field">
+              <span>{tReview('creator.responseLabel')}</span>
+              <textarea
+                rows={4}
+                value={creatorMessage}
+                onChange={(event) => setCreatorMessage(event.target.value)}
+                placeholder={tReview('creator.responsePlaceholder')}
+                disabled={publishing}
+              />
+            </label>
+            {publishControlError?.kind === 'cooldown' ? (
+              <div className="creator-workspace__publish-notice" role="status">
+                <p className="creator-workspace__publish-notice-title">
+                  {publishControlError.retryAfterAt
+                    ? t('cooldownWithTime', {
+                        time: formatPublishAvailableAt(publishControlError.retryAfterAt, locale),
+                      })
+                    : t('cooldownNoTime')}
+                </p>
+              </div>
+            ) : null}
+            {publishError ? (
+              <p className="studio-form__error" role="alert">
+                {publishError}
+              </p>
+            ) : null}
+            <div className="creator-workspace__share-actions">
+              <button
+                type="button"
+                className="studio-form__submit creator-workspace__share-btn"
+                disabled={pendingWork || publishing || !session.updated_at}
+                onClick={() => {
+                  setPublishError(null);
+                  setConfirmOpen(true);
+                }}
+              >
+                {tReview('creator.resubmitAction')}
+              </button>
+            </div>
+            {confirmOpen ? (
+              <StudioConfirmDialog
+                open={confirmOpen}
+                title={tReview('creator.resubmitConfirmTitle')}
+                message={tReview('creator.resubmitConfirmBody')}
+                cancelLabel={t('cancel')}
+                confirmLabel={tReview('creator.resubmitAction')}
+                confirmBusy={publishing}
+                confirmBusyLabel={tReview('creator.resubmitting')}
+                onCancel={onCancelConfirm}
+                onConfirm={() => void onConfirmResubmit()}
+              />
+            ) : null}
+          </>
+        )}
       </section>
     );
   }

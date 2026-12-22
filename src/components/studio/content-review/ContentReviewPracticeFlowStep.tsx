@@ -17,7 +17,9 @@ import {
   FLOW_ROLE_OPTIONS,
   INTENSITY_OPTIONS,
   buildPracticeFlowPatch,
+  buildPracticeFlowReconfirmationPatch,
   canPersistPracticeFlowDecision,
+  practiceFlowScoringChanged,
   formFromPracticeFlowSnapshot,
   missingSuitableScoringFields,
   practiceFlowFormsEqual,
@@ -34,19 +36,27 @@ import { localizePrimaryCategoryLabel } from '@/lib/studio/guidedSessionTaxonomy
 type Props = {
   sessionId: number | string;
   reviewStatus: ContentReviewStatus;
+  editorialStatus?: string | null;
+  flowReconfirmationRequired?: boolean;
   concurrencyToken: string;
   onConcurrencyToken: (token: string) => void;
   onSaved: (payload: PracticeFlowResponse) => void;
   registerDirty?: (dirty: boolean) => void;
+  registerBusy?: (busy: boolean) => void;
+  registerConflict?: (conflict: boolean) => void;
 };
 
 export default function ContentReviewPracticeFlowStep({
   sessionId,
   reviewStatus,
+  editorialStatus,
+  flowReconfirmationRequired = false,
   concurrencyToken,
   onConcurrencyToken,
   onSaved,
   registerDirty,
+  registerBusy,
+  registerConflict,
 }: Props) {
   const t = useTranslations('contentReview');
   const locale = useLocale() === 'he' ? 'he' : 'en';
@@ -65,7 +75,8 @@ export default function ContentReviewPracticeFlowStep({
   const [searching, setSearching] = useState(false);
 
   const canEdit =
-    canEditPracticeFlow(server?.permissions) && metadataEditableForLifecycle(reviewStatus);
+    canEditPracticeFlow(server?.permissions) &&
+    metadataEditableForLifecycle(reviewStatus, editorialStatus);
   const dirty = Boolean(form && baseline && !practiceFlowFormsEqual(form, baseline));
   const missing = form ? missingSuitableScoringFields(form) : [];
   const suitable = form?.decision === 'suitable';
@@ -74,6 +85,14 @@ export default function ContentReviewPracticeFlowStep({
   useEffect(() => {
     registerDirty?.(dirty);
   }, [dirty, registerDirty]);
+
+  useEffect(() => {
+    registerBusy?.(saving || loading);
+  }, [saving, loading, registerBusy]);
+
+  useEffect(() => {
+    registerConflict?.(conflict);
+  }, [conflict, registerConflict]);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,9 +167,43 @@ export default function ContentReviewPracticeFlowStep({
       );
       return;
     }
+    const scoringChanged = practiceFlowScoringChanged(baseline, form);
+    if (flowReconfirmationRequired && !scoringChanged) {
+      setError(t('lifecycle.flowReconfirmBeforeRecommendations'));
+      return;
+    }
+    // Ordinary saves never send flow_reconfirmed, including scoring-only edits.
     const patch = buildPracticeFlowPatch(baseline, form, concurrencyToken);
     if (!patch) {
       setError(t('practiceFlow.nothingToSave'));
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setConflict(false);
+    try {
+      const token = await getIdToken();
+      const payload = await patchPracticeFlow(sessionId, patch, token);
+      const next = formFromPracticeFlowSnapshot(payload.values, payload.decision);
+      setServer(payload);
+      setForm(next);
+      setBaseline(next);
+      onConcurrencyToken(payload.concurrency.expected_updated_at);
+      onSaved(payload);
+    } catch (err) {
+      const failure = parseContentReviewApiFailure(err);
+      if (failure.status === 409) setConflict(true);
+      setError(failure.detail);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function reconfirmExistingFlow() {
+    if (!form || !canEdit) return;
+    const patch = buildPracticeFlowReconfirmationPatch(form, concurrencyToken);
+    if (!patch) {
+      setError(t('practiceFlow.chooseDecision'));
       return;
     }
     setSaving(true);
@@ -204,10 +257,25 @@ export default function ContentReviewPracticeFlowStep({
       <h2 className="studio-cr-step__title">{t('steps.practice')}</h2>
       <p className="studio-cr-step__lede">{t('practiceFlow.lede')}</p>
 
-      {!metadataEditableForLifecycle(reviewStatus) ? (
+      {!metadataEditableForLifecycle(reviewStatus, editorialStatus) ? (
         <p className="studio-form__error" role="alert">
           {t('practiceFlow.lifecycleBlocked')}
         </p>
+      ) : null}
+      {flowReconfirmationRequired ? (
+        <div className="studio-cr-conflict" role="status">
+          <p>{t('lifecycle.flowReconfirmRequired')}</p>
+          {canEdit ? (
+            <button
+              type="button"
+              className="studio-form__submit"
+              disabled={saving || !canPersistPracticeFlowDecision(form)}
+              onClick={() => void reconfirmExistingFlow()}
+            >
+              {t('lifecycle.flowReconfirmAction')}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {!canEditPracticeFlow(server?.permissions) ? (
         <p className="studio-cr-phase-note">{t('practiceFlow.readOnlyPerm')}</p>
@@ -227,7 +295,7 @@ export default function ContentReviewPracticeFlowStep({
         </div>
       ) : null}
 
-      <section className="studio-cr-block" aria-labelledby="cr-flow-q1">
+      <section className="studio-cr-block" aria-labelledby="cr-flow-q1" data-cr-field="flow_curation_state">
         <h3 id="cr-flow-q1" className="studio-cr-block__title">
           {t('practiceFlow.q1')}
         </h3>

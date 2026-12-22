@@ -2,6 +2,7 @@ import type {
   ContentReviewPermissions,
   ContentReviewStatus,
 } from '@/lib/api/studioContentReview';
+import { editorialAllowsReviewerMutations } from '@/lib/studio/contentReviewLifecycle';
 import type {
   MetadataPatchBody,
   MetadataValues,
@@ -57,8 +58,14 @@ export function canEditPracticeFlow(
   return permissions?.permitted_actions.edit_practice_flow === true;
 }
 
-export function metadataEditableForLifecycle(status: ContentReviewStatus | null | undefined): boolean {
-  return status === 'pending_review';
+export function metadataEditableForLifecycle(
+  status: ContentReviewStatus | null | undefined,
+  editorialStatus?: string | null,
+): boolean {
+  return editorialAllowsReviewerMutations({
+    editorialStatus,
+    reviewStatus: status,
+  });
 }
 
 export function tagsToText(tags: string[]): string {

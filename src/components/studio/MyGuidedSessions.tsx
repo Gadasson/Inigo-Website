@@ -14,6 +14,8 @@ import {
 import { parseStudioApiError } from '@/lib/studio/parseStudioApiError';
 import { formatSessionDate } from '@/lib/studio/formatSessionDate';
 import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
+import { creatorNeedsReturnedEdits, creatorSessionEditorialStatus } from '@/lib/studio/creatorEditorial';
+import { editorialStatusLabelKey } from '@/lib/studio/contentReviewLifecycle';
 import {
   GUIDED_SESSION_STATUS_FILTERS,
   matchesStatusFilter,
@@ -52,7 +54,10 @@ export default function MyGuidedSessions({ active = true }: Props) {
   canLoadRef.current = canLoadSessions;
   const locale = useLocale();
   const t = useTranslations('sessions');
+  const tReview = useTranslations('contentReview');
   const statusLabel = (session: StudioGuidedSession): string => {
+    const editorial = creatorSessionEditorialStatus(session);
+    if (editorial) return tReview(editorialStatusLabelKey(editorial) as never);
     const phase = studioSessionPhase(session);
     if (phase === 'unknown') return session.status;
     return t(STATUS_PHASE_KEYS[phase]);
@@ -167,7 +172,9 @@ export default function MyGuidedSessions({ active = true }: Props) {
         <ul className="studio-session-list">
           {filteredSessions.map((session) => {
             const phase = studioSessionPhase(session);
+            const editorial = creatorSessionEditorialStatus(session);
             const isDraft = phase === 'draft';
+            const needsCorrection = creatorNeedsReturnedEdits(session);
             const formatted = formatSessionDate(session.updated_at ?? session.created_at, locale);
             const timestamp = formatted
               ? session.updated_at
@@ -188,7 +195,11 @@ export default function MyGuidedSessions({ active = true }: Props) {
                     <div className="studio-session-item__meta">
                       <span
                         className={`studio-session-item__status studio-session-item__status--${
-                          phase === 'unknown' ? session.status : phase.replace('_', '-')
+                          editorial
+                            ? editorial.replace(/_/g, '-')
+                            : phase === 'unknown'
+                              ? session.status
+                              : phase.replace('_', '-')
                         }`}
                       >
                         {statusLabel(session)}
@@ -197,10 +208,13 @@ export default function MyGuidedSessions({ active = true }: Props) {
                         <span className="studio-session-item__date">{timestamp}</span>
                       ) : null}
                     </div>
+                    {needsCorrection && session.editorial?.feedback ? (
+                      <p className="studio-session-item__feedback">{session.editorial.feedback}</p>
+                    ) : null}
                   </div>
-                  {isDraft ? (
+                  {isDraft || needsCorrection ? (
                     <span className="studio-session-item__continue">
-                      {t('continue')}
+                      {needsCorrection ? t('updatePractice') : t('continue')}
                       <span className="studio-card__cta-arrow" aria-hidden>
                         →
                       </span>

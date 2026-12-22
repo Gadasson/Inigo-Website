@@ -26,6 +26,7 @@ export const CONTENT_REVIEW_ISSUE_CODES = [
   'previously_published_offline',
   'still_draft',
   'not_pending_publication',
+  'flow_reconfirmation_required',
 ] as const;
 
 export type ContentReviewIssueCode = (typeof CONTENT_REVIEW_ISSUE_CODES)[number];

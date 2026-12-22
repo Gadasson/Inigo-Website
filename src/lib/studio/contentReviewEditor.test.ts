@@ -144,14 +144,15 @@ describe('content review bootstrap access', () => {
 });
 
 describe('content review queue filters', () => {
-  it('defaults to pending_review and preserves pagination params', () => {
+  it('defaults to the active editorial queue and preserves pagination params', () => {
     const filters = parseContentReviewQueueSearchParams(new URLSearchParams());
-    assert.equal(filters.review_status, 'pending_review');
+    assert.equal(filters.editorial_status, 'awaiting_review');
+    assert.equal(filters.review_status, '');
     assert.equal(filters.page, 1);
 
     const withFilters = parseContentReviewQueueSearchParams(
       new URLSearchParams({
-        review_status: 'live',
+        editorial_status: 'live',
         language: 'he',
         creator: 'noa',
         q: 'Morning',
@@ -159,7 +160,8 @@ describe('content review queue filters', () => {
       }),
     );
     assert.deepEqual(withFilters, {
-      review_status: 'live',
+      editorial_status: 'live',
+      review_status: '',
       language: 'he',
       creator: 'noa',
       q: 'Morning',
@@ -167,7 +169,8 @@ describe('content review queue filters', () => {
     });
 
     const api = toContentReviewQueueApiParams(withFilters);
-    assert.equal(api.review_status, 'live');
+    assert.equal(api.editorial_status, 'live');
+    assert.equal(api.review_status, undefined);
     assert.equal(api.language, 'he');
     assert.equal(api.creator, 'noa');
     assert.equal(api.q, 'Morning');
@@ -175,17 +178,36 @@ describe('content review queue filters', () => {
     assert.equal(api.page_size, 20);
 
     const href = contentReviewQueueHref(withFilters);
-    assert.match(href, /review_status=live/);
+    assert.match(href, /editorial_status=live/);
     assert.match(href, /language=he/);
     assert.match(href, /page=2/);
   });
 
-  it('rejects unknown review statuses back to pending_review', () => {
+  it('omits both lifecycle filters for the default awaiting-review queue', () => {
+    const api = toContentReviewQueueApiParams(parseContentReviewQueueSearchParams(new URLSearchParams()));
+    assert.equal(api.review_status, undefined);
+    assert.equal(api.editorial_status, undefined);
+    assert.doesNotMatch(JSON.stringify(api), /pending_review/);
+  });
+
+  it('rejects unknown review statuses back to the active editorial queue', () => {
     const filters = parseContentReviewQueueSearchParams(
       new URLSearchParams({ review_status: 'available' }),
     );
-    assert.equal(filters.review_status, 'pending_review');
+    assert.equal(filters.editorial_status, 'awaiting_review');
+    assert.equal(filters.review_status, '');
     assert.ok(CONTENT_REVIEW_STATUS_OPTIONS.includes('pending_review'));
+  });
+
+  it('keeps application lifecycle filters such as offline', () => {
+    const filters = parseContentReviewQueueSearchParams(
+      new URLSearchParams({ review_status: 'offline' }),
+    );
+    assert.equal(filters.review_status, 'offline');
+    assert.equal(filters.editorial_status, '');
+    const api = toContentReviewQueueApiParams(filters);
+    assert.equal(api.review_status, 'offline');
+    assert.equal(api.editorial_status, undefined);
   });
 
   it('keeps returnTo inside the content review area', () => {

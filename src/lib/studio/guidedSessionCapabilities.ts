@@ -1,4 +1,5 @@
 import { studioSessionPhase, type StudioSessionPhase } from '@/lib/studio/guidedSessionPhase';
+import { creatorCanEditSession } from '@/lib/studio/contentReviewLifecycle';
 
 /**
  * Immediate live edits. Must match the server STUDIO_LIVE_METADATA_FIELDS
@@ -43,9 +44,11 @@ export type StudioEditorCapabilities = {
 export function studioEditorCapabilities(session: {
   status?: string | null;
   is_available?: boolean | null;
+  editorial?: { can_edit?: boolean } | null;
 } | null | undefined): StudioEditorCapabilities {
   const phase: StudioSessionPhase = studioSessionPhase(session);
-  const draft = phase === 'draft';
+  const returnedEditable = session?.editorial?.can_edit === true;
+  const draft = phase === 'draft' || returnedEditable || creatorCanEditSession(session ?? {});
   const live = phase === 'live';
   return {
     canEditDraft: draft,

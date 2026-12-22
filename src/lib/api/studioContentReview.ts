@@ -1,4 +1,15 @@
 import { studioFetch, StudioApiError } from '@/lib/api/studioApiClient';
+import type {
+  ContentReviewEditorialNote,
+  ContentReviewEditorialSummary,
+  ContentReviewHistoryEvent,
+} from '@/lib/studio/contentReviewLifecycle';
+
+export type {
+  ContentReviewEditorialNote,
+  ContentReviewEditorialSummary,
+  ContentReviewHistoryEvent,
+};
 
 const BASE = '/api/studio/content-review';
 
@@ -25,6 +36,10 @@ export type ContentReviewPermittedActions = {
   edit_practice_flow: boolean;
   edit_editorial_metadata: boolean;
   return_to_creator: boolean;
+  start_review: boolean;
+  request_changes: boolean;
+  reject: boolean;
+  add_note: boolean;
 };
 
 export type ContentReviewPermissions = ContentReviewPerms & {
@@ -85,12 +100,20 @@ export type ContentReviewQueueItem = {
   status: string;
   is_available: boolean | null;
   review_status: ContentReviewStatus;
+  editorial_status: string | null;
+  review_round: number | null;
+  original_submitted_at: string | null;
+  latest_submitted_at: string | null;
+  last_reviewer_user_id: number | null;
+  last_reviewer_display_name: string | null;
+  submitted_for_review_at: string | null;
   published_at: string | null;
   created_at: string | null;
   updated_at: string | null;
   safety: ContentReviewQueueSafety;
   practice_flow: ContentReviewQueuePracticeFlow;
   readiness: ContentReviewQueueReadiness;
+  editorial: ContentReviewEditorialSummary | null;
 };
 
 export type ContentReviewPagination = {
@@ -104,6 +127,7 @@ export type ContentReviewPagination = {
 
 export type ContentReviewQueueFilters = {
   review_status: string | null;
+  editorial_status: string | null;
   language: string | null;
   primary_category: string | null;
   creator: string | null;
@@ -112,6 +136,7 @@ export type ContentReviewQueueFilters = {
 
 export type ContentReviewQueueParams = {
   review_status?: string;
+  editorial_status?: string;
   language?: string;
   primary_category?: string;
   creator?: string;
@@ -180,6 +205,8 @@ export type ContentReviewReadinessReport = {
   blocking_issue_codes?: string[];
   sections: Partial<Record<ContentReviewSectionKey, ContentReviewSectionReport>>;
   legacy_publish_ready_codes?: string[];
+  /** Present when the backend exposes the Phase 4A publication contract. */
+  publication?: ContentReviewPublicationContract | null;
 };
 
 export type ContentReviewCreatorMetadata = {
@@ -264,6 +291,43 @@ export type ContentReviewPracticeFlow = {
   recommended_next_session_ids: string[];
 };
 
+export type ContentReviewPublicationBlockingReason = {
+  code: string;
+  severity: ContentReviewIssueSeverity;
+  message: string;
+  section?: ContentReviewSectionKey;
+  fields?: string[];
+};
+
+export type ContentReviewPublicationConcurrency = {
+  expected_updated_at: string;
+  expected_catalog_revision: number | null;
+};
+
+export type ContentReviewPublicationApproval = {
+  kind: string | null;
+  source: string | null;
+  reviewer_user_id: number | null;
+  reviewer_display_name: string | null;
+  confirmed_at: string | null;
+  published_at: string | null;
+  reviewed_updated_at: string | null;
+  catalog_revision: number | null;
+};
+
+export type ContentReviewPublicationContract = {
+  human_confirmation_required: boolean | null;
+  confirmation_field: string | null;
+  permitted: boolean | null;
+  technically_ready: boolean | null;
+  lifecycle_eligible: boolean | null;
+  can_publish_now: boolean | null;
+  concurrency: ContentReviewPublicationConcurrency | null;
+  approval: ContentReviewPublicationApproval | null;
+  blocking_reasons: ContentReviewPublicationBlockingReason[];
+  submitted_for_review_at: string | null;
+};
+
 export type ContentReviewPublication = {
   status: string | null;
   is_available: boolean | null;
@@ -271,6 +335,40 @@ export type ContentReviewPublication = {
   created_at: string | null;
   updated_at: string | null;
   review_status: ContentReviewStatus | null;
+} & ContentReviewPublicationContract;
+
+export type ContentReviewPublishBody = {
+  expected_updated_at: string;
+  expected_catalog_revision: number;
+  content_review_confirmed: true;
+};
+
+export type ContentReviewStartReviewBody = {
+  expected_updated_at?: string;
+};
+
+export type ContentReviewRequestChangesBody = {
+  message: string;
+  expected_updated_at: string;
+};
+
+export type ContentReviewRejectBody = {
+  message: string;
+  expected_updated_at: string;
+  rejection_confirmed: true;
+};
+
+export type ContentReviewNotesResponse = {
+  id: number;
+  session_id: string;
+  notes: ContentReviewEditorialNote[];
+};
+
+export type ContentReviewHistoryResponse = {
+  id: number;
+  session_id: string;
+  editorial: ContentReviewEditorialSummary | null;
+  history: ContentReviewHistoryEvent[];
 };
 
 export type ContentReviewScope = {
@@ -282,6 +380,8 @@ export type ContentReviewSessionDetail = {
   id: number;
   session_id: string;
   review_status: ContentReviewStatus;
+  editorial_status: string | null;
+  editorial: ContentReviewEditorialSummary | null;
   permissions: ContentReviewPermissions;
   creator: ContentReviewCreator | null;
   creator_metadata: ContentReviewCreatorMetadata;
@@ -300,6 +400,7 @@ export type ContentReviewReadinessResponse = {
   session_id: string;
   permissions: ContentReviewPermissions;
   readiness: ContentReviewReadinessReport;
+  publication: ContentReviewPublicationContract | null;
 };
 
 export type ContentReviewAccessResponse = {
@@ -312,6 +413,9 @@ export type ContentReviewApiFailure = {
   field: string | null;
   status: number | null;
   details: Record<string, unknown> | null;
+  issues: ContentReviewIssue[];
+  readiness: ContentReviewReadinessReport | null;
+  body: Record<string, unknown> | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -357,6 +461,10 @@ function emptyActions(): ContentReviewPermittedActions {
     edit_practice_flow: false,
     edit_editorial_metadata: false,
     return_to_creator: false,
+    start_review: false,
+    request_changes: false,
+    reject: false,
+    add_note: false,
   };
 }
 
@@ -383,6 +491,67 @@ export function parseContentReviewPermissions(value: unknown): ContentReviewPerm
     }
   }
   return { ...base, permitted_actions: actions };
+}
+
+export function parseContentReviewEditorialSummary(
+  value: unknown,
+): ContentReviewEditorialSummary | null {
+  if (!isRecord(value)) return null;
+  const actions = isRecord(value.permitted_actions) ? value.permitted_actions : {};
+  const feedback = isRecord(value.creator_feedback) ? value.creator_feedback : null;
+  const message = asString(feedback?.message)?.trim() ?? '';
+  return {
+    editorial_status: asString(value.editorial_status),
+    review_round: asInteger(value.review_round),
+    original_submitted_at: asString(value.original_submitted_at),
+    latest_submitted_at: asString(value.latest_submitted_at),
+    review_started_at: asString(value.review_started_at),
+    last_reviewer_user_id: asInteger(value.last_reviewer_user_id),
+    last_reviewer_display_name: asDisplayName(value.last_reviewer_display_name),
+    flow_reconfirmation_required: value.flow_reconfirmation_required === true,
+    creator_feedback: message
+      ? { message, at: asString(feedback?.at) }
+      : null,
+    permitted_actions: {
+      start_review: actions.start_review === true,
+      request_changes: actions.request_changes === true,
+      reject: actions.reject === true,
+      publish: actions.publish === true,
+      add_note: actions.add_note === true,
+      edit_editorial_metadata: actions.edit_editorial_metadata === true,
+    },
+  };
+}
+
+export function parseContentReviewEditorialNote(
+  value: unknown,
+): ContentReviewEditorialNote | null {
+  if (!isRecord(value) || typeof value.id !== 'number') return null;
+  const body = asString(value.body)?.trim() ?? '';
+  if (!body) return null;
+  return {
+    id: value.id,
+    author_user_id: asInteger(value.author_user_id),
+    author_display_name: asDisplayName(value.author_display_name),
+    review_round: asInteger(value.review_round),
+    body,
+    created_at: asString(value.created_at),
+  };
+}
+
+export function parseContentReviewHistoryEvent(
+  value: unknown,
+): ContentReviewHistoryEvent | null {
+  if (!isRecord(value) || typeof value.kind !== 'string') return null;
+  return {
+    source: asString(value.source),
+    kind: value.kind,
+    actor_user_id: asInteger(value.actor_user_id),
+    actor_display_name: asDisplayName(value.actor_display_name),
+    review_round: asInteger(value.review_round),
+    message: asString(value.message) ?? '',
+    created_at: asString(value.created_at),
+  };
 }
 
 function parseCreator(value: unknown): ContentReviewCreator | null {
@@ -427,6 +596,106 @@ function asOptionalBoolean(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
 }
 
+function asInteger(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
+  return null;
+}
+
+function asDisplayName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return value.trim();
+}
+
+export function emptyPublicationContract(): ContentReviewPublicationContract {
+  return {
+    human_confirmation_required: null,
+    confirmation_field: null,
+    permitted: null,
+    technically_ready: null,
+    lifecycle_eligible: null,
+    can_publish_now: null,
+    concurrency: null,
+    approval: null,
+    blocking_reasons: [],
+    submitted_for_review_at: null,
+  };
+}
+
+function parsePublicationBlockingReason(
+  value: unknown,
+): ContentReviewPublicationBlockingReason | null {
+  if (!isRecord(value) || typeof value.code !== 'string') return null;
+  return {
+    code: value.code,
+    severity: asString(value.severity) ?? 'blocking',
+    message: asString(value.message) ?? '',
+    section: asString(value.section) ?? undefined,
+    fields: asStringArray(value.fields),
+  };
+}
+
+function parsePublicationApproval(value: unknown): ContentReviewPublicationApproval | null {
+  if (!isRecord(value)) return null;
+  return {
+    kind: asString(value.kind),
+    source: asString(value.source),
+    reviewer_user_id: asNumber(value.reviewer_user_id),
+    reviewer_display_name: asDisplayName(value.reviewer_display_name),
+    confirmed_at: asString(value.confirmed_at),
+    published_at: asString(value.published_at),
+    reviewed_updated_at: asString(value.reviewed_updated_at),
+    catalog_revision: asInteger(value.catalog_revision),
+  };
+}
+
+function parsePublicationConcurrency(
+  value: unknown,
+): ContentReviewPublicationConcurrency | null {
+  if (!isRecord(value)) return null;
+  const expectedUpdatedAt = asString(value.expected_updated_at) ?? '';
+  const expectedCatalogRevision = asInteger(value.expected_catalog_revision);
+  if (!expectedUpdatedAt && expectedCatalogRevision == null) return null;
+  return {
+    expected_updated_at: expectedUpdatedAt,
+    expected_catalog_revision: expectedCatalogRevision,
+  };
+}
+
+/** Parse Phase 4A publication fields without inventing eligibility. */
+export function parseContentReviewPublicationContract(
+  value: unknown,
+): ContentReviewPublicationContract {
+  if (!isRecord(value)) return emptyPublicationContract();
+  const reasonsRaw = Array.isArray(value.blocking_reasons) ? value.blocking_reasons : [];
+  return {
+    human_confirmation_required: asOptionalBoolean(value.human_confirmation_required),
+    confirmation_field: asString(value.confirmation_field),
+    permitted: asOptionalBoolean(value.permitted),
+    technically_ready: asOptionalBoolean(value.technically_ready),
+    lifecycle_eligible: asOptionalBoolean(value.lifecycle_eligible),
+    can_publish_now: asOptionalBoolean(value.can_publish_now),
+    concurrency: parsePublicationConcurrency(value.concurrency),
+    approval: parsePublicationApproval(value.approval),
+    blocking_reasons: reasonsRaw
+      .map(parsePublicationBlockingReason)
+      .filter((reason): reason is ContentReviewPublicationBlockingReason => reason != null),
+    submitted_for_review_at: asString(value.submitted_for_review_at),
+  };
+}
+
+export function parseContentReviewPublication(value: unknown): ContentReviewPublication {
+  const source = isRecord(value) ? value : {};
+  return {
+    status: asString(source.status),
+    is_available: typeof source.is_available === 'boolean' ? source.is_available : null,
+    published_at: asString(source.published_at),
+    created_at: asString(source.created_at),
+    updated_at: asString(source.updated_at),
+    review_status: asString(source.review_status),
+    ...parseContentReviewPublicationContract(source),
+  };
+}
+
 export function parseContentReviewReadiness(value: unknown): ContentReviewReadinessReport {
   if (!isRecord(value)) {
     return {
@@ -441,6 +710,7 @@ export function parseContentReviewReadiness(value: unknown): ContentReviewReadin
       blocking_issue_codes: [],
       sections: {},
       legacy_publish_ready_codes: [],
+      publication: null,
     };
   }
 
@@ -465,8 +735,11 @@ export function parseContentReviewReadiness(value: unknown): ContentReviewReadin
     blocking_issue_count: asNumber(value.blocking_issue_count) ?? 0,
     blocking_issues: parseIssues(value.blocking_issues),
     blocking_issue_codes: asStringArray(value.blocking_issue_codes),
-    sections,
+      sections,
     legacy_publish_ready_codes: asStringArray(value.legacy_publish_ready_codes),
+    publication: isRecord(value.publication)
+      ? parseContentReviewPublicationContract(value.publication)
+      : null,
   };
 }
 
@@ -490,7 +763,7 @@ export function parseSafetyAssignments(value: unknown): ContentReviewSafetyAssig
     .sort((a, b) => a.sort_order - b.sort_order);
 }
 
-function parseQueueItem(value: unknown): ContentReviewQueueItem | null {
+export function parseContentReviewQueueItem(value: unknown): ContentReviewQueueItem | null {
   if (!isRecord(value) || typeof value.id !== 'number') return null;
   const safety = isRecord(value.safety) ? value.safety : {};
   const practiceFlow = isRecord(value.practice_flow) ? value.practice_flow : {};
@@ -511,6 +784,13 @@ function parseQueueItem(value: unknown): ContentReviewQueueItem | null {
     status: asString(value.status) ?? '',
     is_available: typeof value.is_available === 'boolean' ? value.is_available : null,
     review_status: asString(value.review_status) ?? 'pending_review',
+    editorial_status: asString(value.editorial_status),
+    review_round: asInteger(value.review_round),
+    original_submitted_at: asString(value.original_submitted_at),
+    latest_submitted_at: asString(value.latest_submitted_at),
+    last_reviewer_user_id: asInteger(value.last_reviewer_user_id),
+    last_reviewer_display_name: asDisplayName(value.last_reviewer_display_name),
+    submitted_for_review_at: asString(value.submitted_for_review_at),
     published_at: asString(value.published_at),
     created_at: asString(value.created_at),
     updated_at: asString(value.updated_at),
@@ -536,6 +816,7 @@ function parseQueueItem(value: unknown): ContentReviewQueueItem | null {
       blocking_issue_codes: asStringArray(readiness.blocking_issue_codes),
       safety_enforcement_enabled: readiness.safety_enforcement_enabled === true,
     },
+    editorial: parseContentReviewEditorialSummary(value.editorial),
   };
 }
 
@@ -554,6 +835,7 @@ async function withToken<T>(
 
 function buildQuery(params: ContentReviewQueueParams): string {
   const search = new URLSearchParams();
+  if (params.editorial_status) search.set('editorial_status', params.editorial_status);
   if (params.review_status) search.set('review_status', params.review_status);
   if (params.language) search.set('language', params.language);
   if (params.primary_category) search.set('primary_category', params.primary_category);
@@ -568,18 +850,33 @@ function buildQuery(params: ContentReviewQueueParams): string {
 export function parseContentReviewApiFailure(error: unknown): ContentReviewApiFailure {
   if (error instanceof StudioApiError) {
     const body = isRecord(error.body) ? error.body : null;
+    const nestedDetails = body && isRecord(body.details) ? body.details : null;
+    const issues = parseIssues(body?.issues ?? nestedDetails?.issues);
+    const readinessSource = body?.readiness ?? nestedDetails?.readiness;
     return {
       detail:
         (body && (asString(body.error) || asString(body.detail) || asString(body.message))) ||
         error.message,
       code: body ? asString(body.code) : null,
-      field: body ? asString(body.field) : null,
+      field: body ? asString(body.field) ?? asString(nestedDetails?.field) : null,
       status: error.status,
-      details: body && isRecord(body.details) ? body.details : null,
+      details: nestedDetails ?? body,
+      issues,
+      readiness: isRecord(readinessSource) ? parseContentReviewReadiness(readinessSource) : null,
+      body,
     };
   }
   if (error instanceof Error) {
-    return { detail: error.message, code: null, field: null, status: null, details: null };
+    return {
+      detail: error.message,
+      code: null,
+      field: null,
+      status: null,
+      details: null,
+      issues: [],
+      readiness: null,
+      body: null,
+    };
   }
   return {
     detail: 'Something went wrong.',
@@ -587,6 +884,9 @@ export function parseContentReviewApiFailure(error: unknown): ContentReviewApiFa
     field: null,
     status: null,
     details: null,
+    issues: [],
+    readiness: null,
+    body: null,
   };
 }
 
@@ -620,13 +920,14 @@ export async function fetchContentReviewQueue(
       permissions: parseContentReviewPermissions(payload.permissions ?? payload.access),
       filters: {
         review_status: asString(filters.review_status),
+        editorial_status: asString(filters.editorial_status),
         language: asString(filters.language),
         primary_category: asString(filters.primary_category),
         creator: asString(filters.creator),
         q: asString(filters.q),
       },
       results: resultsRaw
-        .map(parseQueueItem)
+        .map(parseContentReviewQueueItem)
         .filter((item): item is ContentReviewQueueItem => item != null),
       pagination: {
         page: asNumber(pagination.page) ?? 1,
@@ -719,47 +1020,7 @@ export async function fetchContentReviewSession(
       `${BASE}/guided-sessions/${id}/`,
       { token: authToken },
     );
-    const editorial = isRecord(payload.editorial_metadata) ? payload.editorial_metadata : {};
-    const taxonomy = isRecord(payload.taxonomy) ? payload.taxonomy : {};
-    const publication = isRecord(payload.publication) ? payload.publication : {};
-    const scope = isRecord(payload.review_scope) ? payload.review_scope : {};
-    return {
-      id: asNumber(payload.id) ?? Number(id),
-      session_id: asString(payload.session_id) ?? String(id),
-      review_status: asString(payload.review_status) ?? 'pending_review',
-      permissions: parseContentReviewPermissions(payload.permissions),
-      creator: parseCreator(payload.creator),
-      creator_metadata: parseCreatorMetadata(payload.creator_metadata),
-      editorial_metadata: {
-        access_tier: asString(editorial.access_tier),
-        is_new: typeof editorial.is_new === 'boolean' ? editorial.is_new : null,
-        owner_user_id: asNumber(editorial.owner_user_id),
-      },
-      taxonomy: {
-        primary_category: asString(taxonomy.primary_category),
-        category: asString(taxonomy.category),
-        sub_category_codes: asStringArray(taxonomy.sub_category_codes),
-        library_topic_codes: asStringArray(taxonomy.library_topic_codes),
-        internal_classification_codes: asStringArray(taxonomy.internal_classification_codes),
-      },
-      media: parseMedia(payload.media),
-      safety: parseContentReviewSafety(payload.safety),
-      practice_flow: parsePracticeFlow(payload.practice_flow),
-      publication: {
-        status: asString(publication.status),
-        is_available:
-          typeof publication.is_available === 'boolean' ? publication.is_available : null,
-        published_at: asString(publication.published_at),
-        created_at: asString(publication.created_at),
-        updated_at: asString(publication.updated_at),
-        review_status: asString(publication.review_status),
-      },
-      readiness: parseContentReviewReadiness(payload.readiness),
-      review_scope: {
-        kind: asString(scope.kind),
-        note: asString(scope.note),
-      },
-    };
+    return parseContentReviewSessionDetail(payload, id);
   });
 }
 
@@ -775,11 +1036,223 @@ export async function fetchContentReviewReadiness(
     // Phase 2 returns readiness fields at the top level; older nested
     // `readiness` objects remain supported.
     const readinessSource = isRecord(payload.readiness) ? payload.readiness : payload;
+    const readiness = parseContentReviewReadiness(readinessSource);
+    const publicationSource = isRecord(payload.publication)
+      ? payload.publication
+      : isRecord(readinessSource) && isRecord(readinessSource.publication)
+        ? readinessSource.publication
+        : null;
     return {
       id: asNumber(payload.id) ?? Number(id),
       session_id: asString(payload.session_id) ?? String(id),
       permissions: parseContentReviewPermissions(payload.permissions),
-      readiness: parseContentReviewReadiness(readinessSource),
+      readiness,
+      publication: publicationSource
+        ? parseContentReviewPublicationContract(publicationSource)
+        : readiness.publication ?? null,
     };
   });
+}
+
+export function buildContentReviewPublishBody(tokens: {
+  expected_updated_at: string;
+  expected_catalog_revision: number;
+}): ContentReviewPublishBody {
+  return {
+    expected_updated_at: tokens.expected_updated_at,
+    expected_catalog_revision: tokens.expected_catalog_revision,
+    content_review_confirmed: true,
+  };
+}
+
+export async function publishContentReviewSession(
+  id: number | string,
+  body: ContentReviewPublishBody,
+  token: string | null | undefined,
+): Promise<ContentReviewSessionDetail> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/publish/`,
+      {
+        method: 'POST',
+        token: authToken,
+        body,
+      },
+    );
+    return parseContentReviewSessionDetail(payload, id);
+  });
+}
+
+export async function startContentReviewSession(
+  id: number | string,
+  body: ContentReviewStartReviewBody,
+  token: string | null | undefined,
+): Promise<ContentReviewSessionDetail> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/start-review/`,
+      {
+        method: 'POST',
+        token: authToken,
+        body,
+      },
+    );
+    return parseContentReviewSessionDetail(payload, id);
+  });
+}
+
+export async function requestContentReviewChanges(
+  id: number | string,
+  body: ContentReviewRequestChangesBody,
+  token: string | null | undefined,
+): Promise<ContentReviewSessionDetail> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/request-changes/`,
+      {
+        method: 'POST',
+        token: authToken,
+        body,
+      },
+    );
+    return parseContentReviewSessionDetail(payload, id);
+  });
+}
+
+export async function rejectContentReviewSession(
+  id: number | string,
+  body: ContentReviewRejectBody,
+  token: string | null | undefined,
+): Promise<ContentReviewSessionDetail> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/reject/`,
+      {
+        method: 'POST',
+        token: authToken,
+        body,
+      },
+    );
+    return parseContentReviewSessionDetail(payload, id);
+  });
+}
+
+export function parseContentReviewNotesResponse(
+  payload: Record<string, unknown>,
+  id: number | string,
+): ContentReviewNotesResponse {
+  const notesRaw = Array.isArray(payload.notes) ? payload.notes : [];
+  return {
+    id: asNumber(payload.id) ?? Number(id),
+    session_id: asString(payload.session_id) ?? String(id),
+    notes: notesRaw
+      .map(parseContentReviewEditorialNote)
+      .filter((note): note is ContentReviewEditorialNote => note != null),
+  };
+}
+
+export function parseContentReviewHistoryResponse(
+  payload: Record<string, unknown>,
+  id: number | string,
+): ContentReviewHistoryResponse {
+  const historyRaw = Array.isArray(payload.history) ? payload.history : [];
+  return {
+    id: asNumber(payload.id) ?? Number(id),
+    session_id: asString(payload.session_id) ?? String(id),
+    editorial: parseContentReviewEditorialSummary(payload.editorial),
+    history: historyRaw
+      .map(parseContentReviewHistoryEvent)
+      .filter((event): event is ContentReviewHistoryEvent => event != null),
+  };
+}
+
+export async function fetchContentReviewNotes(
+  id: number | string,
+  token: string | null | undefined,
+): Promise<ContentReviewNotesResponse> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/notes/`,
+      { token: authToken },
+    );
+    return parseContentReviewNotesResponse(payload, id);
+  });
+}
+
+export async function appendContentReviewNote(
+  id: number | string,
+  body: { body: string },
+  token: string | null | undefined,
+): Promise<ContentReviewEditorialNote> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/notes/`,
+      {
+        method: 'POST',
+        token: authToken,
+        body,
+      },
+    );
+    const created = parseContentReviewEditorialNote(payload);
+    if (!created) {
+      throw new StudioApiError('Note could not be saved.', 500, payload);
+    }
+    return created;
+  });
+}
+
+export async function fetchContentReviewHistory(
+  id: number | string,
+  token: string | null | undefined,
+): Promise<ContentReviewHistoryResponse> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/history/`,
+      { token: authToken },
+    );
+    return parseContentReviewHistoryResponse(payload, id);
+  });
+}
+
+export function parseContentReviewSessionDetail(
+  payload: Record<string, unknown>,
+  id: number | string,
+): ContentReviewSessionDetail {
+  const editorial = isRecord(payload.editorial_metadata) ? payload.editorial_metadata : {};
+  const taxonomy = isRecord(payload.taxonomy) ? payload.taxonomy : {};
+  const publication = isRecord(payload.publication) ? payload.publication : {};
+  const scope = isRecord(payload.review_scope) ? payload.review_scope : {};
+  return {
+    id: asNumber(payload.id) ?? Number(id),
+    session_id: asString(payload.session_id) ?? String(id),
+    review_status: asString(payload.review_status) ?? 'pending_review',
+    editorial_status: asString(payload.editorial_status) ?? asString(
+      isRecord(payload.editorial) ? payload.editorial.editorial_status : null,
+    ),
+    editorial: parseContentReviewEditorialSummary(payload.editorial),
+    permissions: parseContentReviewPermissions(payload.permissions),
+    creator: parseCreator(payload.creator),
+    creator_metadata: parseCreatorMetadata(payload.creator_metadata),
+    editorial_metadata: {
+      access_tier: asString(editorial.access_tier),
+      is_new: typeof editorial.is_new === 'boolean' ? editorial.is_new : null,
+      owner_user_id: asNumber(editorial.owner_user_id),
+    },
+    taxonomy: {
+      primary_category: asString(taxonomy.primary_category),
+      category: asString(taxonomy.category),
+      sub_category_codes: asStringArray(taxonomy.sub_category_codes),
+      library_topic_codes: asStringArray(taxonomy.library_topic_codes),
+      internal_classification_codes: asStringArray(taxonomy.internal_classification_codes),
+    },
+    media: parseMedia(payload.media),
+    safety: parseContentReviewSafety(payload.safety),
+    practice_flow: parsePracticeFlow(payload.practice_flow),
+    publication: parseContentReviewPublication(publication),
+    readiness: parseContentReviewReadiness(payload.readiness),
+    review_scope: {
+      kind: asString(scope.kind),
+      note: asString(scope.note),
+    },
+  };
 }

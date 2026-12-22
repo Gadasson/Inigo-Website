@@ -18,6 +18,10 @@ export function isContentReviewWorkspaceDirty(flags: ContentReviewDirtyFlags): b
   return Boolean(flags.details || flags.practice || flags.safety);
 }
 
+export function shouldPreserveLocalEditorialForms(options: ContentReviewDirtyFlags): boolean {
+  return isContentReviewWorkspaceDirty(options);
+}
+
 /**
  * Extract the shared session concurrency token from a safety mutation /
  * GET response. Never treat catalog_revision or draft-version timestamps
@@ -47,10 +51,11 @@ export function nextSessionConcurrencyToken(
   return trimmed;
 }
 
-/** Combined safety-step dirty: assignments and/or open profile editor. */
+/** Combined safety-step dirty: assignments, editor edits, or an open profile editor. */
 export function isSafetyStepDirty(options: {
   assignmentDirty: boolean;
   editorDirty: boolean;
+  editorOpen?: boolean;
 }): boolean {
-  return options.assignmentDirty || options.editorDirty;
+  return options.assignmentDirty || options.editorDirty || options.editorOpen === true;
 }

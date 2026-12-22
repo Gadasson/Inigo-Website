@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
@@ -39,6 +40,12 @@ import { useGuidedSessionTaxonomy } from '@/hooks/useGuidedSessionTaxonomy';
 import { useGuidedSessionVideoOptimizationPolling } from '@/hooks/useGuidedSessionVideoOptimizationPolling';
 import { useLiveMediaReplacementPolling } from '@/hooks/useLiveMediaReplacementPolling';
 import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
+import {
+  creatorReturnedPatchToken,
+  creatorSessionEditorialStatus,
+  creatorSessionIsRejected,
+} from '@/lib/studio/creatorEditorial';
+import { editorialStatusLabelKey, historyEventLabelKey } from '@/lib/studio/contentReviewLifecycle';
 import {
   isGuidedSessionFieldDisabled,
   studioEditorCapabilities,
@@ -102,6 +109,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   const ts = useTranslations('status');
   const tSessions = useTranslations('sessions');
   const tf = useTranslations('fields');
+  const tReview = useTranslations('contentReview');
   const { taxonomy, loading: taxonomyLoading, error: taxonomyError } =
     useGuidedSessionTaxonomy();
   const [session, setSession] = useState<StudioGuidedSession | null>(null);
@@ -113,6 +121,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   const [status, setStatus] = useState<string>('draft');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [timeSuitabilityError, setTimeSuitabilityError] = useState<string | null>(null);
@@ -126,7 +135,13 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   const activeSection = parseCreatorWorkspaceSection(searchParams.get('section'));
 
   const capabilities = studioEditorCapabilities(
-    session ? { status: session.status, is_available: session.is_available } : { status },
+    session
+      ? {
+          status: session.status,
+          is_available: session.is_available,
+          editorial: session.editorial,
+        }
+      : { status },
   );
   const canEditDraft = capabilities.canEditDraft;
   const canEditLiveMetadata = capabilities.canEditLiveMetadata;
@@ -234,6 +249,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     async function load() {
       setLoading(true);
       setLoadError(null);
+      setLoadErrorStatus(null);
       setIsReady(false);
       setSaveState('idle');
       setSaveError(null);
@@ -257,7 +273,15 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
         setIsReady(true);
       } catch (err) {
         if (!cancelled) {
-          setLoadError(parseStudioApiError(err));
+          const status = err instanceof StudioApiError ? err.status : null;
+          setLoadErrorStatus(status);
+          if (status === 403) {
+            setLoadError(t('sessionUnavailable'));
+          } else if (status === 404) {
+            setLoadError(t('sessionNotFound'));
+          } else {
+            setLoadError(parseStudioApiError(err));
+          }
         }
       } finally {
         if (!cancelled) {
@@ -271,7 +295,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [sessionId, getIdToken]);
+  }, [sessionId, getIdToken, t]);
 
   useEffect(() => {
     if (!session || !taxonomy) return;
@@ -401,7 +425,14 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
 
       try {
         const token = await getIdToken();
-        const updated = await updateGuidedSessionDraft(sessionId, pendingPatch, token);
+        const returnedToken = creatorReturnedPatchToken(session);
+        const updated = await updateGuidedSessionDraft(
+          sessionId,
+          returnedToken
+            ? { ...pendingPatch, expected_updated_at: returnedToken }
+            : pendingPatch,
+          token,
+        );
         const nextBaseline = applyAuthoringTaxonomyToForm(
           sessionToEditorForm(updated),
           updated,
@@ -462,13 +493,15 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     }, AUTOSAVE_MS);
 
     return () => window.clearTimeout(timer);
-  }, [form, baseline, isReady, saveMode, sessionId, getIdToken, t, taxonomy]);
+  }, [form, baseline, isReady, saveMode, sessionId, getIdToken, t, taxonomy, session]);
 
   const sessionPhase = studioSessionPhase(
     session ? { status: session.status, is_available: session.is_available } : { status },
   );
-  const statusLabel =
-    sessionPhase === 'unknown'
+  const editorialStatus = creatorSessionEditorialStatus(session);
+  const statusLabel = editorialStatus
+    ? tReview(editorialStatusLabelKey(editorialStatus) as never)
+    : sessionPhase === 'unknown'
       ? status
       : ts(STATUS_PHASE_KEYS[sessionPhase]);
 
@@ -512,9 +545,17 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
 
   if (loadError) {
     return (
-      <p className="studio-form__error" role="alert">
-        {loadError}
-      </p>
+      <div className="studio-session-list__empty" role="alert">
+        <p className="studio-form__error">{loadError}</p>
+        {loadErrorStatus === 403 || loadErrorStatus === 404 ? (
+          <Link href="/studio" className="studio-form-page__back">
+            <span className="studio-back-arrow" aria-hidden>
+              ←
+            </span>{' '}
+            {t('back')}
+          </Link>
+        ) : null}
+      </div>
     );
   }
 
@@ -535,10 +576,51 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
       saveState={saveState}
       activeSection={activeSection}
       onSectionChange={setActiveSection}
-      readiness={status === 'draft' ? workspaceReadiness : null}
+          readiness={isEditable ? workspaceReadiness : null}
       welcomeMessage={welcomeVisible && isEditable ? t('welcomeHint') : null}
       onDismissWelcome={dismissWelcome}
     >
+      {creatorSessionIsRejected(session) ? (
+        <section className="studio-cr-creator-banner studio-cr-creator-banner--rejected" role="status">
+          <p className="studio-cr-creator-banner__title">{tReview('creator.rejectedTitle')}</p>
+          {session.editorial?.feedback ? (
+            <p className="studio-cr-prose">{session.editorial.feedback}</p>
+          ) : null}
+        </section>
+      ) : null}
+      {editorialStatus === 'changes_requested' ? (
+        <section className="studio-cr-creator-banner" role="status">
+          <p className="studio-cr-creator-banner__title">{tReview('editorialStatus.changesRequested')}</p>
+          {session.editorial?.feedback ? (
+            <p className="studio-cr-prose">{session.editorial.feedback}</p>
+          ) : null}
+          {session.editorial?.can_edit ? (
+            <button
+              type="button"
+              className="studio-form__submit"
+              onClick={() => setActiveSection('content')}
+            >
+              {tReview('creator.updatePractice')}
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+      {session.editorial?.history?.length ? (
+        <section className="studio-cr-panel" aria-label={tReview('history.title')}>
+          <h2 className="studio-cr-block__title">{tReview('history.title')}</h2>
+          <ol className="studio-cr-timeline">
+            {session.editorial.history.map((event, index) => (
+              <li key={`${event.kind}-${event.created_at ?? index}`} className="studio-cr-timeline__item">
+                <p className="studio-cr-timeline__title">
+                  {tReview(historyEventLabelKey(event.kind) as never)}
+                </p>
+                {event.message ? <p className="studio-cr-timeline__body">{event.message}</p> : null}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+
       {activeSection === 'overview' ? (
         <WorkspaceOverview
           title={form.title}
@@ -610,7 +692,13 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           canReplaceLiveCover={capabilities.canReplaceLiveCover}
           onSessionUpdated={onSessionUpdated}
           onSessionPublished={onSessionPublished}
+          onSessionResubmitted={onSessionPublished}
           onMediaActivityChange={setMediaActivity}
+          mediaBusy={
+            isGuidedSessionMediaBlockingPublish(mediaActivity) ||
+            saveState === 'saving' ||
+            saveState === 'error'
+          }
         />
       ) : null}
     </CreatorWorkspace>

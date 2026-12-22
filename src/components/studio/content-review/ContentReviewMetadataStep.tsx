@@ -41,19 +41,25 @@ import { normalizeTimeSuitability } from '@/lib/studio/timeSuitability';
 type Props = {
   sessionId: number | string;
   reviewStatus: ContentReviewStatus;
+  editorialStatus?: string | null;
   concurrencyToken: string;
   onConcurrencyToken: (token: string) => void;
   onSaved: (payload: EditorialMetadataResponse) => void;
   registerDirty?: (dirty: boolean) => void;
+  registerBusy?: (busy: boolean) => void;
+  registerConflict?: (conflict: boolean) => void;
 };
 
 export default function ContentReviewMetadataStep({
   sessionId,
   reviewStatus,
+  editorialStatus,
   concurrencyToken,
   onConcurrencyToken,
   onSaved,
   registerDirty,
+  registerBusy,
+  registerConflict,
 }: Props) {
   const t = useTranslations('contentReview');
   const locale = useLocale() === 'he' ? 'he' : 'en';
@@ -74,12 +80,21 @@ export default function ContentReviewMetadataStep({
   const [discardOpen, setDiscardOpen] = useState(false);
 
   const canEdit =
-    canEditEditorialMetadata(server?.permissions) && metadataEditableForLifecycle(reviewStatus);
+    canEditEditorialMetadata(server?.permissions) &&
+    metadataEditableForLifecycle(reviewStatus, editorialStatus);
   const dirty = Boolean(form && baseline && !metadataFormsEqual(form, baseline));
 
   useEffect(() => {
     registerDirty?.(dirty);
   }, [dirty, registerDirty]);
+
+  useEffect(() => {
+    registerBusy?.(saving || loading);
+  }, [saving, loading, registerBusy]);
+
+  useEffect(() => {
+    registerConflict?.(conflict);
+  }, [conflict, registerConflict]);
 
   useEffect(() => {
     let cancelled = false;
@@ -209,7 +224,7 @@ export default function ContentReviewMetadataStep({
       <h2 className="studio-cr-step__title">{t('steps.details')}</h2>
       <p className="studio-cr-step__lede">{t('metadata.lede')}</p>
 
-      {!metadataEditableForLifecycle(reviewStatus) ? (
+      {!metadataEditableForLifecycle(reviewStatus, editorialStatus) ? (
         <p className="studio-form__error" role="alert">
           {t('metadata.lifecycleBlocked')}
         </p>
@@ -238,6 +253,7 @@ export default function ContentReviewMetadataStep({
           <span>{t('fields.title')}</span>
           <input
             type="text"
+            data-cr-field="title"
             value={form.title}
             disabled={!canEdit || saving}
             onChange={(event) => update('title', event.target.value)}

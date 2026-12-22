@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import StudioAccessNotice from '@/components/studio/StudioAccessNotice';
-
-const LOGIN_PATH = '/studio/login';
-const STUDIO_PATH = '/studio';
+import {
+  STUDIO_LOGIN_PATH,
+  planStudioGateNavigation,
+} from '@/lib/studio/studioReturnPath';
 
 function StudioLoading({ label }: { label: string }) {
   return (
@@ -23,22 +24,26 @@ export default function StudioGate({ children }: { children: React.ReactNode }) 
   const { status, refresh } = useStudioAccess();
   const t = useTranslations('gate');
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
 
-  const isLoginRoute = pathname === LOGIN_PATH;
+  const isLoginRoute = pathname === STUDIO_LOGIN_PATH;
+  const search = searchParams.toString();
+  const plan = planStudioGateNavigation({
+    pathname,
+    search,
+    signedIn: Boolean(user),
+    authLoading: loading,
+    accessState: status.state,
+  });
+
+  const redirectHref =
+    plan.action === 'login' || plan.action === 'return' ? plan.href : '';
 
   useEffect(() => {
-    if (loading) return;
-
-    if (!user && !isLoginRoute) {
-      router.replace(LOGIN_PATH);
-      return;
-    }
-
-    if (user && isLoginRoute) {
-      router.replace(STUDIO_PATH);
-    }
-  }, [user, loading, isLoginRoute, router]);
+    if (!redirectHref) return;
+    router.replace(redirectHref);
+  }, [redirectHref, router]);
 
   if (loading) {
     return <StudioLoading label={t('loading')} />;
@@ -48,13 +53,25 @@ export default function StudioGate({ children }: { children: React.ReactNode }) 
     return <StudioLoading label={t('redirectingToSignIn')} />;
   }
 
-  if (user && isLoginRoute) {
-    return <StudioLoading label={t('redirecting')} />;
-  }
-
-  // Login route (signed out): render sign-in without an access check.
+  // Login route: signed-out visitors sign in; signed-in users wait for access
+  // and then return to the validated destination.
   if (isLoginRoute) {
-    return <>{children}</>;
+    if (!user) {
+      return <>{children}</>;
+    }
+    if (status.state === 'denied') {
+      return (
+        <StudioAccessNotice
+          variant="denied"
+          message={status.message}
+          onRetry={refresh}
+        />
+      );
+    }
+    if (status.state === 'offline' || status.state === 'error') {
+      return <StudioAccessNotice variant="error" message={status.message} onRetry={refresh} />;
+    }
+    return <StudioLoading label={status.state === 'connected' ? t('redirecting') : t('checkingAccess')} />;
   }
 
   // Authenticated Studio routes: gate on the bootstrap/access signal so the

@@ -145,6 +145,7 @@ describe('practice flow validation', () => {
     assert.ok(patch);
     assert.equal(patch!.flow_curation_state, 'suitable');
     assert.equal('flow_eligible' in patch!, false);
+    assert.equal('flow_reconfirmed' in patch!, false);
   });
 
   it('allows not_suitable without scoring and preserves recommendations unless changed', () => {
@@ -168,6 +169,7 @@ describe('practice flow validation', () => {
     assert.equal(patch!.flow_curation_state, 'not_suitable');
     assert.equal('flow_roles' in patch!, false);
     assert.equal('clear_scoring_metadata' in patch!, false);
+    assert.equal('flow_reconfirmed' in patch!, false);
   });
 });
 
@@ -216,6 +218,123 @@ describe('phase 3 response parsers', () => {
     });
     assert.equal(flow.decision, 'unchecked');
     assert.equal(flow.values.flow_eligible, false);
+    assert.equal(flow.editorial, null);
+    assert.equal(flow.editorial_status, null);
+    assert.equal(flow.permitted_actions, null);
+    assert.equal(flow.publication, null);
+  });
+
+  it('parses additive Practice Flow workspace fields', () => {
+    const flow = parsePracticeFlowResponse({
+      id: 1,
+      session_id: 'gs_1',
+      review_status: 'pending_review',
+      editorial_status: 'in_review',
+      editorial: {
+        editorial_status: 'in_review',
+        review_round: 1,
+        original_submitted_at: '2026-04-01T12:00:00+00:00',
+        latest_submitted_at: '2026-04-01T12:00:00+00:00',
+        review_started_at: '2026-04-01T12:05:00+00:00',
+        last_reviewer_user_id: 12,
+        last_reviewer_display_name: 'Ada',
+        flow_reconfirmation_required: false,
+        creator_feedback: null,
+        permitted_actions: {
+          start_review: false,
+          request_changes: true,
+          reject: false,
+          publish: false,
+          add_note: true,
+          edit_editorial_metadata: true,
+        },
+      },
+      permitted_actions: {
+        start_review: false,
+        request_changes: true,
+        reject: false,
+        publish: false,
+        add_note: true,
+        edit_editorial_metadata: true,
+      },
+      permissions: {
+        can_review: true,
+        can_publish: true,
+        permitted_actions: {
+          view_queue: true,
+          view_detail: true,
+          edit_practice_flow: true,
+          publish: true,
+          start_review: true,
+          request_changes: true,
+          reject: true,
+          add_note: true,
+          edit_editorial_metadata: true,
+        },
+      },
+      decision: 'suitable',
+      values: {
+        flow_curation_state: 'suitable',
+        flow_eligible: true,
+        flow_roles: ['opening'],
+        energy_direction: 'lowering',
+        intensity: 'gentle',
+        recommended_next_categories: [],
+        avoid_after_categories: [],
+        recommended_next_session_ids: [],
+      },
+      concurrency: { expected_updated_at: 'token', token_field: 'expected_updated_at' },
+      publication: {
+        human_confirmation_required: true,
+        confirmation_field: 'content_review_confirmed',
+        permitted: false,
+        technically_ready: true,
+        lifecycle_eligible: true,
+        can_publish_now: false,
+        concurrency: {
+          expected_updated_at: 'token',
+          expected_catalog_revision: 12,
+        },
+        approval: null,
+        blocking_reasons: [],
+      },
+      readiness: {
+        ready_to_publish: true,
+        editorial_ready: true,
+        lifecycle_eligible_for_initial_publication: true,
+        eligible_for_initial_publication: true,
+        overall_state: 'ready',
+        review_status: 'pending_review',
+        editorial_status: 'in_review',
+        safety_enforcement_enabled: false,
+        blocking_issue_count: 0,
+        blocking_issues: [],
+        sections: {},
+        publication: {
+          can_publish_now: false,
+          technically_ready: true,
+          lifecycle_eligible: true,
+          permitted: false,
+          concurrency: {
+            expected_updated_at: 'token',
+            expected_catalog_revision: 12,
+          },
+        },
+        practice_flow_section: { key: 'practice_flow', state: 'ready', issues: [] },
+      },
+    });
+    assert.equal(flow.editorial_status, 'in_review');
+    assert.equal(flow.editorial?.flow_reconfirmation_required, false);
+    assert.equal(flow.editorial?.last_reviewer_display_name, 'Ada');
+    assert.equal(flow.permitted_actions?.request_changes, true);
+    assert.equal(flow.permissions.permitted_actions.edit_practice_flow, true);
+    assert.equal(flow.permissions.permitted_actions.publish, false);
+    assert.equal(flow.publication?.can_publish_now, false);
+    assert.equal(flow.publication?.concurrency?.expected_catalog_revision, 12);
+    assert.equal(flow.readiness.overall_state, 'ready');
+    assert.equal(flow.readiness.publication?.technically_ready, true);
+    assert.equal(flow.readiness.practice_flow_section?.state, 'ready');
+    assert.equal(flow.values.flow_eligible, true);
   });
 });
 
