@@ -63,7 +63,7 @@ import {
 } from '@/lib/studio/dailyQuotesEditor';
 import { DAILY_QUOTES_HREF } from '@/lib/studio/studioAreas';
 import DailyQuotesAssist from '@/components/studio/assistant/DailyQuotesAssist';
-import { AssistEntrySlot } from '@/components/studio/assistant/AssistEntrySlot';
+import StudioEditorHeader from '@/components/studio/assistant/StudioEditorHeader';
 import { assistEditorIdentityKey } from '@/lib/studio/editorialAssistLifecycle';
 
 type Props = {
@@ -542,15 +542,13 @@ export default function DailyQuotesEditor({ quoteId }: Props) {
           </span>{' '}
           {t('backToLibrary')}
         </button>
-        <header className="studio-dd-page-header">
-          <div className="studio-dd-page-header__copy">
-            <h1 className="studio-dd-page-header__title">
-              {isNew ? t('createTitle') : t('editTitle')}
-            </h1>
-            {statusBanner ? <p className="studio-dd-page-header__lede">{statusBanner}</p> : null}
-            {!canEdit ? <p className="studio-dd-page-header__lede">{t('readOnlyEditor')}</p> : null}
-          </div>
-        </header>
+        <StudioEditorHeader>
+          <h1 className="studio-dd-page-header__title">
+            {isNew ? t('createTitle') : t('editTitle')}
+          </h1>
+          {statusBanner ? <p className="studio-dd-page-header__lede">{statusBanner}</p> : null}
+          {!canEdit ? <p className="studio-dd-page-header__lede">{t('readOnlyEditor')}</p> : null}
+        </StudioEditorHeader>
 
         {error ? (
           <div className="studio-dd-empty">
@@ -798,7 +796,6 @@ export default function DailyQuotesEditor({ quoteId }: Props) {
             ) : null}
 
             <div className="studio-dd-actions">
-              <AssistEntrySlot />
               {showSave ? (
                 <button type="submit" className="studio-form__submit" disabled={saving}>
                   {saving ? t('saving') : t('saveDraft')}

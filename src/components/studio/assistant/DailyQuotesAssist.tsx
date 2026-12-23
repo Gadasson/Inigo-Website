@@ -280,6 +280,7 @@ export default function DailyQuotesAssist({
         <VisibleAssistEntry
           visible={visible && actions.length > 0}
           onOpen={() => session.setOpen(true)}
+          open={visible && session.open}
           unavailable={ai.status === 'unavailable'}
           onRetry={() => void ai.refresh()}
         />

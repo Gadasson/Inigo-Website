@@ -372,6 +372,7 @@ describe('Phase 6J Studio AI hardening', () => {
       'src/components/studio/assistant/AssistEntrySlot.tsx',
       'src/components/studio/assistant/StudioAssistantEntry.tsx',
       'src/components/studio/assistant/StudioAssistantLayout.tsx',
+      'src/components/studio/assistant/StudioEditorHeader.tsx',
       'src/hooks/useEditorialAssistSession.ts',
       'src/hooks/useStudioAiAccess.ts',
       'src/lib/api/studioAi.ts',

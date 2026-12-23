@@ -35,7 +35,7 @@ import {
 import DailyDiscoveryOptionCard from './DailyDiscoveryOptionCard';
 import DailyDiscoveryVersionPreview from './DailyDiscoveryVersionPreview';
 import DailyDiscoveryAssist from '@/components/studio/assistant/DailyDiscoveryAssist';
-import { AssistEntrySlot } from '@/components/studio/assistant/AssistEntrySlot';
+import StudioEditorHeader from '@/components/studio/assistant/StudioEditorHeader';
 import { assistEditorIdentityKey, type DiscoveryDestination } from '@/lib/studio/editorialAssistLifecycle';
 
 type Props = {
@@ -570,19 +570,17 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
           {t('backToBoard')}
         </Link>
 
-        <header className="studio-dd-page-header">
-          <div className="studio-dd-page-header__copy">
-            <div className="studio-dd-page-header__title-row">
-              <h1 className="studio-dd-page-header__title">{dayHeading}</h1>
-              {anyDirty ? (
-                <span className="studio-dd-badge studio-dd-badge--draft">{t('unsavedBadge')}</span>
-              ) : null}
-            </div>
-            <p className="studio-dd-page-header__lede">
-              {discovery?.label || t('dayNoDiscovery')}
-            </p>
+        <StudioEditorHeader>
+          <div className="studio-dd-page-header__title-row">
+            <h1 className="studio-dd-page-header__title">{dayHeading}</h1>
+            {anyDirty ? (
+              <span className="studio-dd-badge studio-dd-badge--draft">{t('unsavedBadge')}</span>
+            ) : null}
           </div>
-        </header>
+          <p className="studio-dd-page-header__lede">
+            {discovery?.label || t('dayNoDiscovery')}
+          </p>
+        </StudioEditorHeader>
 
         <div className="studio-dd-lang-tabs" role="tablist" aria-label={t('languageTabsLabel')}>
           {DAILY_DISCOVERY_LANGUAGES.map((language) => {
@@ -690,7 +688,6 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
               </p>
 
               <div className="studio-dd-actions" role="toolbar" aria-label={t('actionsLabel')}>
-                <AssistEntrySlot />
                 {canEdit && needsCreateLanguageDraft ? (
                   <button
                     type="button"

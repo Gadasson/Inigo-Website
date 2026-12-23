@@ -40,7 +40,7 @@ import {
 import DailyDiscoveryOptionCard from './DailyDiscoveryOptionCard';
 import DailyDiscoveryVersionPreview from './DailyDiscoveryVersionPreview';
 import DailyDiscoveryAssist from '@/components/studio/assistant/DailyDiscoveryAssist';
-import { AssistEntrySlot } from '@/components/studio/assistant/AssistEntrySlot';
+import StudioEditorHeader from '@/components/studio/assistant/StudioEditorHeader';
 import { assistEditorIdentityKey, type DiscoveryDestination } from '@/lib/studio/editorialAssistLifecycle';
 
 type Props = {
@@ -632,24 +632,22 @@ export default function DailyDiscoverySpecialEditor({
           {t('backToSpecialList')}
         </Link>
 
-        <header className="studio-dd-page-header">
-          <div className="studio-dd-page-header__copy">
-            <div className="studio-dd-page-header__title-row">
-              <h1 className="studio-dd-page-header__title">
-                {isNew ? t('createSpecial') : label.trim() || placementDate || t('editSpecial')}
-              </h1>
-              {placement ? (
-                <span className={`studio-dd-badge studio-dd-badge--${placement.status}`}>
-                  {t(`specialStatus.${placement.status}`)}
-                </span>
-              ) : null}
-              {anyDirty ? (
-                <span className="studio-dd-badge studio-dd-badge--draft">{t('unsavedBadge')}</span>
-              ) : null}
-            </div>
-            <p className="studio-dd-page-header__lede">{t('specialCreateLede')}</p>
+        <StudioEditorHeader>
+          <div className="studio-dd-page-header__title-row">
+            <h1 className="studio-dd-page-header__title">
+              {isNew ? t('createSpecial') : label.trim() || placementDate || t('editSpecial')}
+            </h1>
+            {placement ? (
+              <span className={`studio-dd-badge studio-dd-badge--${placement.status}`}>
+                {t(`specialStatus.${placement.status}`)}
+              </span>
+            ) : null}
+            {anyDirty ? (
+              <span className="studio-dd-badge studio-dd-badge--draft">{t('unsavedBadge')}</span>
+            ) : null}
           </div>
-        </header>
+          <p className="studio-dd-page-header__lede">{t('specialCreateLede')}</p>
+        </StudioEditorHeader>
 
         {sharedError ? (
           <p className="studio-form__error" role="alert">
@@ -825,7 +823,6 @@ export default function DailyDiscoverySpecialEditor({
               </div>
 
               <div className="studio-dd-actions" role="toolbar" aria-label={t('actionsLabel')}>
-                <AssistEntrySlot />
                 {canEditEffective && needsCreateLanguageDraft ? (
                   <button
                     type="button"

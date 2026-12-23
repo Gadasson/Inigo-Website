@@ -23,16 +23,18 @@ export function AssistEntrySlot() {
 export function VisibleAssistEntry({
   visible,
   onOpen,
+  open = false,
   unavailable = false,
   onRetry,
 }: {
   visible: boolean;
   onOpen: () => void;
+  open?: boolean;
   unavailable?: boolean;
   onRetry?: () => void;
 }) {
   const t = useTranslations('editorialAssist');
-  if (visible) return <StudioAssistantEntry onOpen={onOpen} />;
+  if (visible) return <StudioAssistantEntry onOpen={onOpen} open={open} />;
   if (!unavailable || !onRetry) return null;
   return (
     <span className="studio-assist-unavailable">
