@@ -61,6 +61,13 @@ function granted(
       can_approve_safety_profiles: false,
       can_edit_safety_drafts: false,
     },
+    ai: {
+      available: false,
+      enabled: false,
+      canUse: false,
+      permittedDomains: [],
+      availableActions: { daily_discovery: [], daily_quotes: [] },
+    },
   };
 }
 

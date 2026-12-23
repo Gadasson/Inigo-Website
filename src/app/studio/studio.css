@@ -1,4 +1,5 @@
 @import "../design-tokens.css";
+@import "./studio-assist.css";
 
 .studio-root {
   min-height: 100vh;

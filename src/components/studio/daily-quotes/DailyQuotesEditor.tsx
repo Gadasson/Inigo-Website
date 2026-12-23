@@ -62,6 +62,9 @@ import {
   type DailyQuoteTranslationDraft,
 } from '@/lib/studio/dailyQuotesEditor';
 import { DAILY_QUOTES_HREF } from '@/lib/studio/studioAreas';
+import DailyQuotesAssist from '@/components/studio/assistant/DailyQuotesAssist';
+import { AssistEntrySlot } from '@/components/studio/assistant/AssistEntrySlot';
+import { assistEditorIdentityKey } from '@/lib/studio/editorialAssistLifecycle';
 
 type Props = {
   quoteId?: number;
@@ -510,6 +513,29 @@ export default function DailyQuotesEditor({ quoteId }: Props) {
   return (
     <main className="studio-workspace">
       <div className="studio-workspace__container studio-dd-page studio-dq-page">
+    <DailyQuotesAssist
+      canEdit={canEdit}
+      editorWritable={canEdit && !saving}
+      form={form}
+      baseline={baseline}
+      editorIdentity={assistEditorIdentityKey({
+        domain: 'daily_quotes',
+        recordId: quoteId == null ? 'new' : `quote:${quoteId}`,
+        sourceLanguage: primaryLanguageCode(form.language),
+        destinationLanguage: primaryLanguageCode(form.language) === 'he' ? 'en' : 'he',
+        versionId: String(detail?.draft?.revision_id ?? detail?.published?.revision_id ?? 'none'),
+        revision: String(detail?.draft?.draft_revision ?? 'none'),
+      })}
+      duplicateQuotes={
+        duplicates
+          ? [...duplicates.exact, ...duplicates.similar].map((item) => item.quote)
+          : []
+      }
+      applyForm={(next) => {
+        setForm(next);
+        setNotice(null);
+      }}
+    >
         <button type="button" className="studio-form-page__back" onClick={goBack}>
           <span className="studio-back-arrow" aria-hidden>
             ←
@@ -772,6 +798,7 @@ export default function DailyQuotesEditor({ quoteId }: Props) {
             ) : null}
 
             <div className="studio-dd-actions">
+              <AssistEntrySlot />
               {showSave ? (
                 <button type="submit" className="studio-form__submit" disabled={saving}>
                   {saving ? t('saving') : t('saveDraft')}
@@ -871,7 +898,6 @@ export default function DailyQuotesEditor({ quoteId }: Props) {
             ) : null}
           </div>
         </div>
-      </div>
 
       <DailyQuotesScheduleDialog
         open={scheduleOpen}
@@ -932,6 +958,8 @@ export default function DailyQuotesEditor({ quoteId }: Props) {
           setPendingLanguage(null);
         }}
       />
+    </DailyQuotesAssist>
+      </div>
     </main>
   );
 }

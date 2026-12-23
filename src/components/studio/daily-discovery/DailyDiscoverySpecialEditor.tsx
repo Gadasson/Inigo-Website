@@ -39,6 +39,9 @@ import {
 } from '@/lib/studio/dailyDiscoveryEditor';
 import DailyDiscoveryOptionCard from './DailyDiscoveryOptionCard';
 import DailyDiscoveryVersionPreview from './DailyDiscoveryVersionPreview';
+import DailyDiscoveryAssist from '@/components/studio/assistant/DailyDiscoveryAssist';
+import { AssistEntrySlot } from '@/components/studio/assistant/AssistEntrySlot';
+import { assistEditorIdentityKey, type DiscoveryDestination } from '@/lib/studio/editorialAssistLifecycle';
 
 type Props = {
   placementId?: number;
@@ -533,10 +536,89 @@ export default function DailyDiscoverySpecialEditor({
   const preview = activePane.preview;
   const otherLanguage: DailyDiscoveryLanguage = activeLanguage === 'he' ? 'en' : 'he';
   const otherPublished = panes[otherLanguage].placement?.published_version != null;
+  const otherPane = panes[otherLanguage];
+  const otherDraft = otherPane.placement?.draft_version ?? null;
+  const destination: DiscoveryDestination = {
+    language: otherLanguage,
+    status: isNew || !otherPane.loaded
+      ? 'unavailable'
+      : otherDraft
+        ? 'draft'
+        : otherPane.placement?.published_version
+          ? 'published'
+          : 'missing',
+    canEdit: canEditDailyDiscovery(otherPane.access),
+    dirty: isPaneDirty(otherPane),
+    form: otherPane.loaded ? otherPane.form : null,
+    versionId: otherDraft?.version_id ?? otherPane.placement?.published_version?.version_id ?? null,
+    revision: otherPane.loaded ? otherPane.draftRevision : null,
+  };
+  const createDestinationDraft = async () => {
+    const discoveryPk = placement?.discovery.discovery_pk;
+    const destinationPane = panesRef.current[otherLanguage];
+    if (placementId == null || !canEditDailyDiscovery(destinationPane.access) || discoveryPk == null) {
+      return false;
+    }
+    if (destinationPane.placement?.draft_version) return true;
+    updatePane(otherLanguage, (pane) => ({ ...pane, busy: true, error: null, notice: null }));
+    try {
+      const token = await getIdToken();
+      const response = await createDailyDiscoveryDraft(
+        {
+          language: otherLanguage,
+          discovery_pk: discoveryPk,
+          from_version_id: destinationPane.placement?.published_version?.version_id,
+        },
+        token,
+      );
+      updatePane(otherLanguage, (pane) => ({
+        ...applyVersionToPane(pane, response.version, response.access),
+        busy: false,
+        notice: t('draftCreated'),
+        loaded: true,
+      }));
+      await loadLanguage(otherLanguage, { mode: 'force' });
+      return true;
+    } catch (err) {
+      updatePane(otherLanguage, (pane) => ({
+        ...pane,
+        busy: false,
+        error: parseDailyDiscoveryApiFailure(err).detail,
+      }));
+      return false;
+    }
+  };
 
   return (
     <main className="studio-workspace">
       <div className="studio-workspace__container studio-dd-page studio-dd-day">
+    <DailyDiscoveryAssist
+      canEdit={canEditEffective}
+      editorWritable={canEditEffective && Boolean(draft)}
+      language={activeLanguage}
+      form={activePane.form}
+      siblingForm={panes[otherLanguage].loaded ? panes[otherLanguage].form : null}
+      placementDate={placementDate}
+      editorIdentity={`special:${placementId ?? 'new'}:${placementDate}`}
+      undoIdentity={assistEditorIdentityKey({
+        domain: 'daily_discovery',
+        recordId: `special:${placementId ?? 'new'}`,
+        sourceLanguage: 'he',
+        destinationLanguage: 'en',
+        versionId: `${panes.he.editingVersionId ?? 'none'}:${panes.en.editingVersionId ?? 'none'}`,
+        revision: `${panes.he.draftRevision}:${panes.en.draftRevision}`,
+      })}
+      destination={destination}
+      applyForm={(next) => updateActiveForm(() => next)}
+      applyDestinationForm={(next) =>
+        updatePane(otherLanguage, (pane) => {
+          if (!pane.placement?.draft_version || !canEditDailyDiscovery(pane.access)) return pane;
+          return { ...pane, form: next, notice: null };
+        })
+      }
+      onCreateDestinationDraft={createDestinationDraft}
+      onSwitchToDestination={() => selectLanguage(otherLanguage)}
+    >
         <Link
           href="/studio/daily-discovery/special"
           className="studio-form-page__back"
@@ -743,6 +825,7 @@ export default function DailyDiscoverySpecialEditor({
               </div>
 
               <div className="studio-dd-actions" role="toolbar" aria-label={t('actionsLabel')}>
+                <AssistEntrySlot />
                 {canEditEffective && needsCreateLanguageDraft ? (
                   <button
                     type="button"
@@ -898,6 +981,7 @@ export default function DailyDiscoverySpecialEditor({
             </div>
           </>
         ) : null}
+    </DailyDiscoveryAssist>
       </div>
     </main>
   );

@@ -25,6 +25,7 @@ import {
   type StudioCapabilities,
   type StudioPublishingLimits,
 } from '@/lib/api/studioBootstrap';
+import { EMPTY_STUDIO_AI_ACCESS, type StudioAiAccess } from '@/lib/api/studioAi';
 import { subscribeStudioRequestForbidden } from '@/lib/api/studioForbiddenSignal';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -69,6 +70,7 @@ type StudioAccessContextValue = {
   dailyDiscovery: DailyDiscoveryStudioAccess;
   dailyQuotes: DailyQuotesStudioAccess;
   contentReview: ContentReviewStudioAccess;
+  ai: StudioAiAccess;
   gratitudeStepSupported: boolean;
   photoStepSupported: boolean;
   refresh: () => void;
@@ -245,6 +247,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
     enabled && session.access ? session.access.dailyQuotes : emptyDailyQuotesAccess();
   const contentReview =
     enabled && session.access ? session.access.contentReview : emptyContentReviewAccess();
+  const ai = enabled && session.access ? session.access.ai : EMPTY_STUDIO_AI_ACCESS;
   const gratitudeStepSupported = enabled && session.gratitudeStepSupported === true;
   const photoStepSupported = enabled && session.photoStepSupported === true;
 
@@ -257,6 +260,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       dailyDiscovery,
       dailyQuotes,
       contentReview,
+      ai,
       gratitudeStepSupported,
       photoStepSupported,
       refresh,
@@ -269,6 +273,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       dailyDiscovery,
       dailyQuotes,
       contentReview,
+      ai,
       gratitudeStepSupported,
       photoStepSupported,
       refresh,

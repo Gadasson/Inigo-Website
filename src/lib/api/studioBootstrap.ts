@@ -1,4 +1,9 @@
 import { studioFetch } from '@/lib/api/studioApiClient';
+import {
+  EMPTY_STUDIO_AI_ACCESS,
+  parseStudioAiAccess,
+  type StudioAiAccess,
+} from '@/lib/api/studioAi';
 
 /** Django bootstrap endpoint — verifies Firebase token and reports Studio access. */
 export const STUDIO_BOOTSTRAP_PATH = '/api/me/bootstrap/';
@@ -70,6 +75,7 @@ export type ParsedStudioAccess = {
   dailyDiscovery: DailyDiscoveryStudioAccess;
   dailyQuotes: DailyQuotesStudioAccess;
   contentReview: ContentReviewStudioAccess;
+  ai: StudioAiAccess;
 };
 
 export type StudioAccessInfo = {
@@ -81,6 +87,7 @@ export type StudioAccessInfo = {
   daily_discovery?: unknown;
   daily_quotes?: unknown;
   content_review?: unknown;
+  ai?: unknown;
 };
 
 /**
@@ -207,6 +214,7 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
     dailyDiscovery: emptyDailyDiscoveryAccess(),
     dailyQuotes: emptyDailyQuotesAccess(),
     contentReview: emptyContentReviewAccess(),
+    ai: EMPTY_STUDIO_AI_ACCESS,
   };
 }
 
@@ -258,6 +266,9 @@ export function parseStudioAccess(
   const dailyDiscovery = dailyDiscoveryFrom(access.daily_discovery);
   const dailyQuotes = dailyQuotesFrom(access.daily_quotes);
   const contentReview = contentReviewFrom(access.content_review);
+  const ai = Object.prototype.hasOwnProperty.call(access, 'ai')
+    ? parseStudioAiAccess(access.ai)
+    : EMPTY_STUDIO_AI_ACCESS;
 
   if (!Object.prototype.hasOwnProperty.call(access, 'capabilities')) {
     const legacyCreator = access.is_studio_creator === true;
@@ -276,6 +287,7 @@ export function parseStudioAccess(
       dailyDiscovery: enabled ? dailyDiscovery : emptyDailyDiscoveryAccess(),
       dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
       contentReview: enabled ? contentReview : emptyContentReviewAccess(),
+      ai: enabled ? ai : EMPTY_STUDIO_AI_ACCESS,
     };
   }
 
@@ -289,6 +301,7 @@ export function parseStudioAccess(
     dailyDiscovery: enabled ? dailyDiscovery : emptyDailyDiscoveryAccess(),
     dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
     contentReview: enabled ? contentReview : emptyContentReviewAccess(),
+    ai: enabled ? ai : EMPTY_STUDIO_AI_ACCESS,
   };
 }
 

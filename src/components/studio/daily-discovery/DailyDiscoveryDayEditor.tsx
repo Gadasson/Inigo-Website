@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -34,6 +34,9 @@ import {
 } from '@/lib/studio/dailyDiscoveryEditor';
 import DailyDiscoveryOptionCard from './DailyDiscoveryOptionCard';
 import DailyDiscoveryVersionPreview from './DailyDiscoveryVersionPreview';
+import DailyDiscoveryAssist from '@/components/studio/assistant/DailyDiscoveryAssist';
+import { AssistEntrySlot } from '@/components/studio/assistant/AssistEntrySlot';
+import { assistEditorIdentityKey, type DiscoveryDestination } from '@/lib/studio/editorialAssistLifecycle';
 
 type Props = {
   month: number;
@@ -465,9 +468,95 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
     !draft &&
     (activeStatus === 'noVersion' || activeStatus === 'published' || activeStatus === 'unassigned');
 
+  const otherLanguage: DailyDiscoveryLanguage = activeLanguage === 'he' ? 'en' : 'he';
+  const otherPane = panes[otherLanguage];
+  const otherEntry = otherPane.detail?.calendar_entry ?? null;
+  const otherDraft = otherEntry?.draft_version ?? null;
+  const otherPublished = otherEntry?.published_version ?? null;
+  const destination: DiscoveryDestination = {
+    language: otherLanguage,
+    status: !otherPane.loaded
+      ? 'unavailable'
+      : otherDraft
+        ? 'draft'
+        : otherPublished
+          ? 'published'
+          : 'missing',
+    canEdit: canEditDailyDiscovery(otherPane.access),
+    dirty: isPaneDirty(otherPane),
+    form: otherPane.loaded ? otherPane.form : null,
+    versionId: otherDraft?.version_id ?? otherPublished?.version_id ?? null,
+    revision: otherPane.loaded ? otherPane.draftRevision : null,
+  };
+  const editorIdentity = `day:${discovery?.discovery_id ?? `${month}-${day}`}:${month}-${day}`;
+  const undoIdentity = assistEditorIdentityKey({
+    domain: 'daily_discovery',
+    recordId: editorIdentity,
+    sourceLanguage: 'he',
+    destinationLanguage: 'en',
+    versionId: `${panes.he.editingVersionId ?? 'none'}:${panes.en.editingVersionId ?? 'none'}`,
+    revision: `${panes.he.draftRevision}:${panes.en.draftRevision}`,
+  });
+
+  const createDestinationDraft = async () => {
+    const discoveryPk = discovery?.discovery_pk;
+    if (!canEditDailyDiscovery(panesRef.current[otherLanguage].access) || discoveryPk == null) return false;
+    const destinationPane = panesRef.current[otherLanguage];
+    const destinationPublished = destinationPane.detail?.calendar_entry?.published_version ?? null;
+    if (destinationPane.detail?.calendar_entry?.draft_version) return true;
+    updatePane(otherLanguage, (pane) => ({ ...pane, creating: true, error: null, notice: null }));
+    try {
+      const token = await getIdToken();
+      const response = await createDailyDiscoveryDraft(
+        {
+          language: otherLanguage,
+          discovery_pk: discoveryPk,
+          from_version_id: destinationPublished?.version_id,
+        },
+        token,
+      );
+      updatePane(otherLanguage, (pane) => ({
+        ...applyVersionToPane(pane, response.version, response.access),
+        creating: false,
+        notice: t('draftCreated'),
+        loaded: true,
+      }));
+      await loadLanguage(otherLanguage, { mode: 'force' });
+      return true;
+    } catch (err) {
+      updatePane(otherLanguage, (pane) => ({
+        ...pane,
+        creating: false,
+        error: parseDailyDiscoveryApiFailure(err).detail,
+      }));
+      return false;
+    }
+  };
+
   return (
     <main className="studio-workspace">
       <div className="studio-workspace__container studio-dd-page studio-dd-day">
+    <DailyDiscoveryAssist
+      canEdit={canEdit}
+      editorWritable={canEdit && Boolean(draft)}
+      language={activeLanguage}
+      form={activePane.form}
+      siblingForm={otherPane.loaded ? otherPane.form : null}
+      month={month}
+      day={day}
+      editorIdentity={editorIdentity}
+      undoIdentity={undoIdentity}
+      destination={destination}
+      applyForm={(next) => updateActiveForm(() => next)}
+      applyDestinationForm={(next) =>
+        updatePane(otherLanguage, (pane) => {
+          if (!pane.detail?.calendar_entry?.draft_version || !canEditDailyDiscovery(pane.access)) return pane;
+          return { ...pane, form: next, notice: null };
+        })
+      }
+      onCreateDestinationDraft={createDestinationDraft}
+      onSwitchToDestination={() => selectLanguage(otherLanguage)}
+    >
         <Link
           href="/studio/daily-discovery"
           className="studio-form-page__back"
@@ -601,6 +690,7 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
               </p>
 
               <div className="studio-dd-actions" role="toolbar" aria-label={t('actionsLabel')}>
+                <AssistEntrySlot />
                 {canEdit && needsCreateLanguageDraft ? (
                   <button
                     type="button"
@@ -757,6 +847,7 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
             </>
           )}
         </div>
+    </DailyDiscoveryAssist>
       </div>
     </main>
   );
