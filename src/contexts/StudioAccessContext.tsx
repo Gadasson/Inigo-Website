@@ -29,16 +29,15 @@ import { EMPTY_STUDIO_AI_ACCESS, type StudioAiAccess } from '@/lib/api/studioAi'
 import { subscribeStudioRequestForbidden } from '@/lib/api/studioForbiddenSignal';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  applyStudioAccessFailure,
-  applyStudioAccessSuccess,
-  beginStudioAccessRefresh,
-  classifyStudioAccessFailure,
   createStudioAccessSession,
   planStudioForbiddenRefresh,
   shouldStartFocusRefresh,
-  signOutStudioAccess,
   type StudioAccessSession,
 } from '@/lib/studio/studioAccessSession';
+import {
+  createStudioBootstrapLifecycle,
+  type StudioBootstrapLifecycle,
+} from '@/lib/studio/studioBootstrapLifecycle';
 
 /**
  * Studio access from GET /api/me/bootstrap/.
@@ -59,7 +58,7 @@ export type StudioAccessState =
   | { state: 'loading' }
   | { state: 'connected' }
   | { state: 'denied'; message: string }
-  | { state: 'offline'; message: string }
+  | { state: 'offline'; message: string; timedOut?: boolean }
   | { state: 'error'; message: string };
 
 type StudioAccessContextValue = {
@@ -94,7 +93,7 @@ function toPublicStatus(session: StudioAccessSession): StudioAccessState {
     case 'denied':
       return { state: 'denied', message: session.message ?? '' };
     case 'offline':
-      return { state: 'offline', message: session.message ?? '' };
+      return { state: 'offline', message: session.message ?? '', timedOut: session.timedOut };
     case 'error':
       return { state: 'error', message: session.message ?? '' };
     default: {
@@ -107,126 +106,85 @@ function toPublicStatus(session: StudioAccessSession): StudioAccessState {
 export function StudioAccessProvider({ children }: { children: ReactNode }) {
   const { user, getIdToken } = useAuth();
   const [session, setSession] = useState<StudioAccessSession>(createStudioAccessSession);
-  const sessionRef = useRef(session);
-  const generationRef = useRef(0);
+  const lifecycleRef = useRef<StudioBootstrapLifecycle | null>(null);
+  const getIdTokenRef = useRef(getIdToken);
   const userIdRef = useRef<string | null>(null);
-  const refreshLockRef = useRef(false);
-  const runRefreshRef = useRef<(mode: 'initial' | 'background', userId: string) => void>(() => {});
 
   useEffect(() => {
-    sessionRef.current = session;
-  }, [session]);
-
-  const runRefresh = useCallback(
-    (mode: 'initial' | 'background', userId: string) => {
-      if (mode === 'background' && refreshLockRef.current) return;
-      refreshLockRef.current = true;
-      const generation = ++generationRef.current;
-      setSession((current) => beginStudioAccessRefresh(current, { userId, generation, mode }));
-
-      void (async () => {
-        try {
-          const token = await getIdToken();
-          if (generation !== generationRef.current || userId !== userIdRef.current) return;
-          if (!token) {
-            setSession((current) =>
-              applyStudioAccessFailure(current, {
-                userId,
-                generation,
-                mode,
-                failure: 'auth',
-                message: 'Could not obtain a Firebase ID token. Please sign in again.',
-              }),
-            );
-            return;
-          }
-
-          const bootstrap = await fetchStudioBootstrap(token);
-          if (generation !== generationRef.current || userId !== userIdRef.current) return;
-          setSession((current) =>
-            applyStudioAccessSuccess(current, {
-              userId,
-              generation,
-              access: parseStudioAccess(bootstrap),
-              gratitudeStepSupported: serverSupportsGratitudeChallengeStep(bootstrap),
-              photoStepSupported: serverSupportsPhotoChallengeStep(bootstrap),
-            }),
-          );
-        } catch (error) {
-          if (generation !== generationRef.current || userId !== userIdRef.current) return;
-          const classified = classifyStudioAccessFailure(error);
-          setSession((current) =>
-            applyStudioAccessFailure(current, {
-              userId,
-              generation,
-              mode,
-              failure: classified.failure,
-              message: classified.message,
-            }),
-          );
-        } finally {
-          if (generation === generationRef.current) {
-            refreshLockRef.current = false;
-          }
-        }
-      })();
-    },
-    [getIdToken],
-  );
+    getIdTokenRef.current = getIdToken;
+  }, [getIdToken]);
 
   useEffect(() => {
-    runRefreshRef.current = runRefresh;
-  }, [runRefresh]);
+    const lifecycle = createStudioBootstrapLifecycle({
+      onChange: setSession,
+      adapter: {
+        getIdToken: () => getIdTokenRef.current(),
+        fetchBootstrap: async (token, signal) => {
+          const bootstrap = await fetchStudioBootstrap(token, signal);
+          return {
+            access: parseStudioAccess(bootstrap),
+            gratitudeStepSupported: serverSupportsGratitudeChallengeStep(bootstrap),
+            photoStepSupported: serverSupportsPhotoChallengeStep(bootstrap),
+          };
+        },
+        setTimer: (callback, ms) => window.setTimeout(callback, ms),
+        clearTimer: (id) => window.clearTimeout(id as number),
+      },
+    });
+    lifecycleRef.current = lifecycle;
+    return () => {
+      lifecycle.dispose();
+      if (lifecycleRef.current === lifecycle) lifecycleRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
+    const lifecycle = lifecycleRef.current;
+    if (!lifecycle) return;
     if (!user) {
       userIdRef.current = null;
-      const generation = ++generationRef.current;
-      refreshLockRef.current = false;
-      setSession((current) => signOutStudioAccess(current, generation));
+      lifecycle.setUser(null);
       return;
     }
 
     userIdRef.current = user.uid;
-    runRefreshRef.current('initial', user.uid);
+    lifecycle.setUser(user.uid);
   }, [user]);
 
   const refresh = useCallback(() => {
-    const userId = userIdRef.current;
-    if (!userId) return;
-    const mode = sessionRef.current.phase === 'connected' ? 'background' : 'initial';
-    runRefreshRef.current(mode, userId);
+    lifecycleRef.current?.refresh();
   }, []);
 
   useEffect(() => {
     return subscribeStudioRequestForbidden((path) => {
+      const lifecycle = lifecycleRef.current;
+      if (!lifecycle) return;
       const plan = planStudioForbiddenRefresh({
         path,
-        refreshInFlight: refreshLockRef.current,
+        refreshInFlight: lifecycle.inFlight(),
       });
       if (plan.action !== 'start' || plan.replay) return;
-      const userId = userIdRef.current;
-      if (!userId) return;
-      runRefreshRef.current('background', userId);
+      if (userIdRef.current == null) return;
+      lifecycle.refreshBackground();
     });
   }, []);
 
   useEffect(() => {
     function onReturn() {
+      const lifecycle = lifecycleRef.current;
+      if (!lifecycle) return;
       const visibilityState = document.visibilityState === 'visible' ? 'visible' : 'hidden';
       if (
         !shouldStartFocusRefresh({
           visibilityState,
           signedIn: userIdRef.current != null,
-          refreshInFlight: refreshLockRef.current,
-          phase: sessionRef.current.phase,
+          refreshInFlight: lifecycle.inFlight(),
+          phase: lifecycle.snapshot().phase,
         })
       ) {
         return;
       }
-      const userId = userIdRef.current;
-      if (!userId) return;
-      runRefreshRef.current('background', userId);
+      lifecycle.refreshBackground();
     }
 
     window.addEventListener('focus', onReturn);

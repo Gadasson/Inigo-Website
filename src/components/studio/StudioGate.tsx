@@ -6,9 +6,10 @@ import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import StudioAccessNotice from '@/components/studio/StudioAccessNotice';
+import { authLifecycleIsPending } from '@/lib/firebase/authLifecycle';
 import {
-  STUDIO_LOGIN_PATH,
   planStudioGateNavigation,
+  studioGateScreen,
 } from '@/lib/studio/studioReturnPath';
 
 function StudioLoading({ label }: { label: string }) {
@@ -20,20 +21,25 @@ function StudioLoading({ label }: { label: string }) {
 }
 
 export default function StudioGate({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, authStatus, retryAuth, retryingAuth } = useAuth();
   const { status, refresh } = useStudioAccess();
   const t = useTranslations('gate');
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const isLoginRoute = pathname === STUDIO_LOGIN_PATH;
   const search = searchParams.toString();
+  const authPending = authLifecycleIsPending(authStatus);
   const plan = planStudioGateNavigation({
     pathname,
     search,
-    signedIn: Boolean(user),
-    authLoading: loading,
+    signedIn: authStatus === 'authenticated' && Boolean(user),
+    authLoading: authPending,
+    accessState: status.state,
+  });
+  const screen = studioGateScreen({
+    pathname,
+    authPhase: authStatus,
     accessState: status.state,
   });
 
@@ -45,54 +51,78 @@ export default function StudioGate({ children }: { children: React.ReactNode }) 
     router.replace(redirectHref);
   }, [redirectHref, router]);
 
-  if (loading) {
+  if (screen === 'auth_loading') {
     return <StudioLoading label={t('loading')} />;
   }
 
-  if (!user && !isLoginRoute) {
+  if (screen === 'auth_delayed') {
+    return (
+      <StudioAccessNotice
+        variant="auth_delayed"
+        onRetry={retryAuth}
+        retryDisabled={retryingAuth}
+      />
+    );
+  }
+
+  if (screen === 'auth_failed') {
+    return (
+      <StudioAccessNotice
+        variant="auth_failed"
+        onRetry={retryAuth}
+        retryDisabled={retryingAuth}
+      />
+    );
+  }
+
+  if (screen === 'login_form') {
+    return <>{children}</>;
+  }
+
+  if (screen === 'redirecting_to_sign_in') {
     return <StudioLoading label={t('redirectingToSignIn')} />;
   }
 
-  // Login route: signed-out visitors sign in; signed-in users wait for access
-  // and then return to the validated destination.
-  if (isLoginRoute) {
-    if (!user) {
-      return <>{children}</>;
-    }
-    if (status.state === 'denied') {
-      return (
-        <StudioAccessNotice
-          variant="denied"
-          message={status.message}
-          onRetry={refresh}
-        />
-      );
-    }
-    if (status.state === 'offline' || status.state === 'error') {
-      return <StudioAccessNotice variant="error" message={status.message} onRetry={refresh} />;
-    }
-    return <StudioLoading label={status.state === 'connected' ? t('redirecting') : t('checkingAccess')} />;
-  }
-
-  // Authenticated Studio routes: gate on the bootstrap/access signal so the
-  // workspace never renders (or flashes) before access is known.
-  if (status.state === 'idle' || status.state === 'loading') {
-    return <StudioLoading label={t('checkingAccess')} />;
-  }
-
-  if (status.state === 'denied') {
+  if (screen === 'access_denied') {
     return (
       <StudioAccessNotice
         variant="denied"
-        message={status.message}
+        message={status.state === 'denied' ? status.message : undefined}
         onRetry={refresh}
       />
     );
   }
 
-  if (status.state === 'offline' || status.state === 'error') {
-    return <StudioAccessNotice variant="error" message={status.message} onRetry={refresh} />;
+  if (screen === 'access_error') {
+    if (status.state === 'offline') {
+      return (
+        <StudioAccessNotice
+          variant="offline"
+          timedOut={status.timedOut}
+          onRetry={refresh}
+        />
+      );
+    }
+    return (
+      <StudioAccessNotice
+        variant="error"
+        message={status.state === 'error' ? status.message : undefined}
+        onRetry={refresh}
+      />
+    );
   }
 
-  return <>{children}</>;
+  if (screen === 'checking_access') {
+    return <StudioLoading label={t('checkingAccess')} />;
+  }
+
+  if (screen === 'redirecting') {
+    return <StudioLoading label={t('redirecting')} />;
+  }
+
+  if (screen === 'workspace' && authStatus === 'authenticated' && user && status.state === 'connected') {
+    return <>{children}</>;
+  }
+
+  return <StudioLoading label={t('loading')} />;
 }

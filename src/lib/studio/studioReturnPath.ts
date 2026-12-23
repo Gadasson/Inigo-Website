@@ -111,6 +111,48 @@ export function returnToFromSearch(search: string): string | null {
   return params.get(STUDIO_RETURN_PARAM);
 }
 
+export type StudioGateAuthPhase =
+  | 'initializing'
+  | 'authenticated'
+  | 'signed_out'
+  | 'delayed'
+  | 'failed';
+
+export type StudioGateScreen =
+  | 'auth_loading'
+  | 'auth_delayed'
+  | 'auth_failed'
+  | 'login_form'
+  | 'redirecting_to_sign_in'
+  | 'checking_access'
+  | 'redirecting'
+  | 'access_denied'
+  | 'access_error'
+  | 'workspace';
+
+/** What StudioGate may render. Protected workspace is only the confirmed case. */
+export function studioGateScreen(options: {
+  pathname: string;
+  authPhase: StudioGateAuthPhase;
+  accessState: StudioAccessPhase;
+}): StudioGateScreen {
+  const isLoginRoute = (options.pathname || STUDIO_HOME_PATH) === STUDIO_LOGIN_PATH;
+
+  if (options.authPhase === 'initializing') return 'auth_loading';
+  if (options.authPhase === 'delayed') return 'auth_delayed';
+  if (options.authPhase === 'failed') return 'auth_failed';
+
+  if (options.authPhase === 'signed_out') {
+    return isLoginRoute ? 'login_form' : 'redirecting_to_sign_in';
+  }
+
+  if (options.accessState === 'denied') return 'access_denied';
+  if (options.accessState === 'offline' || options.accessState === 'error') return 'access_error';
+  if (options.accessState === 'idle' || options.accessState === 'loading') return 'checking_access';
+  if (isLoginRoute) return 'redirecting';
+  return 'workspace';
+}
+
 export function planStudioGateNavigation(options: {
   pathname: string;
   search?: string;

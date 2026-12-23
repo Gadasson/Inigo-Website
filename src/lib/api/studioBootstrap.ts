@@ -398,6 +398,9 @@ export function hasSafetyLibraryStudioAccess(
   return hasAnyContentReviewPerm(access.contentReview);
 }
 
-export async function fetchStudioBootstrap(token: string): Promise<StudioBootstrapResponse> {
-  return studioFetch<StudioBootstrapResponse>(STUDIO_BOOTSTRAP_PATH, { token });
+export async function fetchStudioBootstrap(
+  token: string,
+  signal?: AbortSignal,
+): Promise<StudioBootstrapResponse> {
+  return studioFetch<StudioBootstrapResponse>(STUDIO_BOOTSTRAP_PATH, { token, signal });
 }

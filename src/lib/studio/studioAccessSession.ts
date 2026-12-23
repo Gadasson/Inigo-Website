@@ -13,12 +13,21 @@ export type StudioAccessSession = {
   /** True only after a connected bootstrap lists `photo` in supported step kinds. */
   photoStepSupported: boolean;
   message: string | null;
+  timedOut: boolean;
   refreshInFlight: boolean;
 };
 
 export type StudioAccessFailureKind = 'network' | 'auth' | 'forbidden' | 'error';
 
 export const STUDIO_ACCESS_DENIED_MESSAGE = 'This account is not an approved Studio creator.';
+export const STUDIO_BOOTSTRAP_TIMEOUT_MS = 12_000;
+
+export class StudioBootstrapTimeoutError extends Error {
+  constructor() {
+    super('Studio access check timed out.');
+    this.name = 'StudioBootstrapTimeoutError';
+  }
+}
 
 export function createStudioAccessSession(): StudioAccessSession {
   return {
@@ -29,6 +38,7 @@ export function createStudioAccessSession(): StudioAccessSession {
     gratitudeStepSupported: false,
     photoStepSupported: false,
     message: null,
+    timedOut: false,
     refreshInFlight: false,
   };
 }
@@ -42,6 +52,7 @@ export function signOutStudioAccess(state: StudioAccessSession, generation: numb
     gratitudeStepSupported: false,
     photoStepSupported: false,
     message: null,
+    timedOut: false,
     refreshInFlight: false,
   };
 }
@@ -60,6 +71,7 @@ export function beginStudioAccessRefresh(
     gratitudeStepSupported: clearForLoad ? false : state.gratitudeStepSupported,
     photoStepSupported: clearForLoad ? false : state.photoStepSupported,
     message: clearForLoad ? null : state.message,
+    timedOut: clearForLoad ? false : state.timedOut,
     refreshInFlight: true,
   };
 }
@@ -90,6 +102,7 @@ export function applyStudioAccessSuccess(
       gratitudeStepSupported: false,
       photoStepSupported: false,
       message: STUDIO_ACCESS_DENIED_MESSAGE,
+      timedOut: false,
       refreshInFlight: false,
     };
   }
@@ -100,6 +113,7 @@ export function applyStudioAccessSuccess(
     gratitudeStepSupported: result.gratitudeStepSupported === true,
     photoStepSupported: result.photoStepSupported === true,
     message: null,
+    timedOut: false,
     refreshInFlight: false,
   };
 }
@@ -110,9 +124,10 @@ export function applyStudioAccessFailure(
     userId: string;
     generation: number;
     mode: 'initial' | 'background';
-    failure: StudioAccessFailureKind;
-    message: string;
-  },
+      failure: StudioAccessFailureKind;
+      message: string;
+      timedOut?: boolean;
+    },
 ): StudioAccessSession {
   if (!isCurrentStudioAccessResult(state, result)) return state;
 
@@ -136,6 +151,7 @@ export function applyStudioAccessFailure(
       gratitudeStepSupported: false,
       photoStepSupported: false,
       message: result.message || STUDIO_ACCESS_DENIED_MESSAGE,
+      timedOut: false,
       refreshInFlight: false,
     };
   }
@@ -148,6 +164,7 @@ export function applyStudioAccessFailure(
       gratitudeStepSupported: false,
       photoStepSupported: false,
       message: result.message,
+      timedOut: result.timedOut === true,
       refreshInFlight: false,
     };
   }
@@ -159,6 +176,7 @@ export function applyStudioAccessFailure(
     gratitudeStepSupported: false,
     photoStepSupported: false,
     message: result.message,
+    timedOut: false,
     refreshInFlight: false,
   };
 }
@@ -206,10 +224,23 @@ function isNetworkError(error: unknown): boolean {
   return false;
 }
 
+export function isStudioBootstrapTimeout(error: unknown): boolean {
+  return error instanceof StudioBootstrapTimeoutError;
+}
+
 export function classifyStudioAccessFailure(error: unknown): {
   failure: StudioAccessFailureKind;
   message: string;
+  timedOut?: boolean;
 } {
+  if (isStudioBootstrapTimeout(error)) {
+    return {
+      failure: 'network',
+      message: 'Studio access check timed out.',
+      timedOut: true,
+    };
+  }
+
   if (isNetworkError(error)) {
     return {
       failure: 'network',
