@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { StudioAccessProvider } from '@/contexts/StudioAccessContext';
-import { StudioIntlProvider } from '@/contexts/StudioIntlContext';
+import { StudioIntlProvider, StudioLocaleSync } from '@/contexts/StudioIntlContext';
 import StudioGate from '@/components/studio/StudioGate';
+import { STUDIO_LOCALE_COOKIE, resolveStudioSsrLocale } from '@/lib/studio/studioLocale';
 import './studio.css';
 
 export const metadata: Metadata = {
@@ -15,9 +17,12 @@ export const metadata: Metadata = {
   },
 };
 
-export default function StudioLayout({ children }: { children: React.ReactNode }) {
+export default async function StudioLayout({ children }: { children: React.ReactNode }) {
+  const cookieStore = await cookies();
+  const initialLocale = resolveStudioSsrLocale(cookieStore.get(STUDIO_LOCALE_COOKIE)?.value);
+
   return (
-    <StudioIntlProvider>
+    <StudioIntlProvider initialLocale={initialLocale}>
       <AuthProvider>
         <StudioAccessProvider>
           <Suspense
@@ -27,6 +32,7 @@ export default function StudioLayout({ children }: { children: React.ReactNode }
               </div>
             }
           >
+            <StudioLocaleSync />
             <StudioGate>{children}</StudioGate>
           </Suspense>
         </StudioAccessProvider>

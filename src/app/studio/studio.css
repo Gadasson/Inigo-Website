@@ -6134,3 +6134,479 @@ section.studio-sp-guidance__section--urgent {
     text-align: center;
   }
 }
+
+/* --- Creator Impact --- */
+
+.studio-impact {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.studio-impact__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.studio-impact__periods {
+  margin: 0;
+}
+
+.studio-impact__calendar-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex: 0 0 auto;
+}
+
+.studio-impact__range {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: #6a6a62;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+.studio-impact__custom {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.studio-impact__custom-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+.studio-impact__custom-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.studio-impact__cancel {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: none;
+  background: none;
+  color: #52524a;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.studio-impact__cancel:hover {
+  color: var(--inigo-charcoal);
+}
+
+@media (min-width: 640px) {
+  .studio-impact__custom-fields {
+    grid-template-columns: repeat(2, minmax(0, 12rem));
+  }
+}
+
+.studio-impact__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.studio-root section.studio-impact__returning {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  min-height: 6.25rem;
+  padding-block: 1.05rem;
+  padding-inline-start: 1.5rem;
+  padding-inline-end: 8.5rem;
+  overflow: visible;
+  border: 1px solid rgba(122, 138, 92, 0.16);
+  border-radius: 1.15rem;
+  background:
+    linear-gradient(90deg, rgba(236, 241, 226, 0.2), rgba(226, 234, 210, 0.92)),
+    #e8efd9;
+}
+
+.studio-impact__returning-art {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  width: min(22rem, 58%);
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.95;
+  mask-image: linear-gradient(to right, #000 42%, transparent 100%);
+}
+
+[dir='ltr'] .studio-impact__returning-art {
+  transform: scaleX(-1);
+  mask-image: linear-gradient(to left, #000 42%, transparent 100%);
+}
+
+.studio-impact__returning-percent {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-size: 2.35rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--color-action-primary);
+}
+
+.studio-impact__returning-divider {
+  position: relative;
+  z-index: 1;
+  align-self: stretch;
+  width: 1px;
+  min-height: 2.6rem;
+  background: rgba(90, 110, 62, 0.22);
+}
+
+.studio-impact__returning-statement {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  max-width: 28rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--inigo-charcoal);
+}
+
+.studio-impact__returning--quiet .studio-impact__returning-statement {
+  font-weight: 500;
+}
+
+.studio-impact__metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin: 0;
+}
+
+.studio-impact__metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.9rem 0.65rem 0.95rem;
+  border: 1px solid rgba(var(--inigo-accent-rgb), 0.12);
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.78);
+  text-align: center;
+}
+
+.studio-impact__metric:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.studio-impact__metric-icon {
+  width: 1.3rem;
+  height: 1.3rem;
+  color: var(--color-action-primary);
+}
+
+.studio-impact__metric dt {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #666660;
+}
+
+.studio-impact__metric dd {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: var(--inigo-charcoal);
+}
+
+.studio-impact__insight {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0.7rem 0.95rem;
+  border-radius: 0.9rem;
+  background: rgba(232, 239, 217, 0.72);
+  color: #3f4636;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.studio-impact__insight-icon {
+  flex: 0 0 auto;
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--color-action-primary);
+}
+
+.studio-impact__sessions {
+  overflow: hidden;
+  border: 1px solid rgba(var(--inigo-accent-rgb), 0.12);
+  border-radius: 1.05rem;
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.studio-impact__sessions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem 0.7rem;
+}
+
+.studio-impact__sessions-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--inigo-charcoal);
+}
+
+.studio-impact__sessions-empty {
+  padding: 0 1rem 1rem;
+}
+
+.studio-impact__sessions-empty-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--inigo-charcoal);
+}
+
+.studio-impact__sessions-empty-text {
+  margin: 0.4rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: #6a6a62;
+}
+
+.studio-impact__sessions-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.studio-impact__sessions-table th,
+.studio-impact__sessions-table td {
+  padding-block: 0.45rem;
+  padding-inline: 1rem;
+  text-align: start;
+  vertical-align: middle;
+}
+
+.studio-impact__sessions-table th {
+  background: rgba(232, 239, 217, 0.72);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #5d6554;
+}
+
+.studio-impact__sessions-table td {
+  border-top: 1px solid rgba(var(--inigo-accent-rgb), 0.1);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--inigo-charcoal);
+}
+
+.studio-impact__sessions-table th:first-child,
+.studio-impact__sessions-table td:first-child {
+  width: 46%;
+}
+
+.studio-impact__sessions-table th:not(:first-child),
+.studio-impact__sessions-table td:not(:first-child) {
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-impact__sessions-returning {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+}
+
+.studio-impact__session-practice {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.studio-impact__session-thumb {
+  flex: 0 0 auto;
+  width: 4.5rem;
+  height: 3rem;
+  object-fit: cover;
+  border-radius: 0.55rem;
+  background: rgba(122, 138, 92, 0.12);
+}
+
+.studio-impact__session-thumb--empty {
+  display: grid;
+  place-items: center;
+  color: rgba(90, 110, 62, 0.62);
+  background: rgba(122, 138, 92, 0.12);
+}
+
+.studio-impact__session-thumb-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.studio-impact__session-title {
+  min-width: 0;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.studio-impact__session-cards {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0 0.75rem 0.35rem;
+}
+
+.studio-impact__session-card {
+  padding: 0.8rem 0.25rem;
+  border-top: 1px solid rgba(var(--inigo-accent-rgb), 0.1);
+}
+
+.studio-impact__session-card-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0.7rem 0 0;
+}
+
+.studio-impact__session-card-metrics dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0 0.15rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: #6a6a62;
+}
+
+.studio-impact__session-card-metrics dd {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--inigo-charcoal);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-impact__sessions-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.75rem 1rem 1rem;
+}
+
+.studio-impact__freshness {
+  margin: 0.15rem 0 0;
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  color: #8a8a82;
+}
+
+.studio-impact__error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+@media (max-width: 639px) {
+  .studio-impact__toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .studio-impact__range {
+    white-space: normal;
+  }
+
+  .studio-root section.studio-impact__returning {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding-block: 0.95rem 1.05rem;
+    padding-inline: 1.5rem;
+    min-height: 0;
+  }
+
+  .studio-impact__returning-art {
+    width: 11rem;
+    opacity: 0.45;
+  }
+
+  .studio-impact__returning-divider {
+    display: none;
+  }
+
+  .studio-impact__returning-percent {
+    font-size: 2rem;
+  }
+
+  .studio-impact__returning-statement {
+    max-width: none;
+  }
+
+  .studio-impact__sessions-table-wrap {
+    display: none;
+  }
+
+  .studio-impact__session-cards {
+    display: block;
+  }
+
+  .studio-impact__session-thumb {
+    width: 3.75rem;
+    height: 2.5rem;
+  }
+}
+
+@media (min-width: 900px) {
+  .studio-impact__metrics {
+    grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  }
+
+  .studio-impact__metrics:has(> :nth-child(5)) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .studio-impact__metric:last-child:nth-child(odd) {
+    grid-column: auto;
+  }
+
+  .studio-impact__metric dd {
+    font-size: 1.3rem;
+  }
+}

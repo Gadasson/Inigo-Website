@@ -24,6 +24,7 @@ import MyGuidedSessions from './MyGuidedSessions';
 import MyChallenges from './challenges/MyChallenges';
 import MyRecipes from './recipes/MyRecipes';
 import DailyDiscoveryBoard from './daily-discovery/DailyDiscoveryBoard';
+import CreatorImpactDashboard from './impact/CreatorImpactDashboard';
 
 type HomeCardProps = {
   href: string;
@@ -179,14 +180,22 @@ export default function CreatorHome() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const t = useTranslations();
-  const { enabled, capabilities, dailyDiscovery, dailyQuotes, contentReview, guidedSessionOnBehalf } =
-    useStudioAccess();
+  const {
+    enabled,
+    capabilities,
+    dailyDiscovery,
+    dailyQuotes,
+    contentReview,
+    creatorImpact,
+    guidedSessionOnBehalf,
+  } = useStudioAccess();
   const home = studioHomeView({
     enabled,
     capabilities,
     dailyDiscovery,
     dailyQuotes,
     contentReview,
+    creatorImpact,
     guidedSessionOnBehalf,
   });
   const visibleTab: StudioHomeTab = resolveStudioHomeTab(searchParams.get('tab'), {
@@ -195,9 +204,11 @@ export default function CreatorHome() {
     dailyDiscovery,
     dailyQuotes,
     contentReview,
+    creatorImpact,
     guidedSessionOnBehalf,
   });
   const createTabVisible = home.areas.length > 0;
+  const impactTabVisible = home.showCreatorImpact;
   const sessionsTabVisible = home.showSessionList;
   const challengesTabVisible = home.showChallengeList;
   const recipesTabVisible = home.showRecipeList;
@@ -256,6 +267,11 @@ export default function CreatorHome() {
               <h1 className="studio-workspace__title">{t('home.dailyDiscoveryTitle')}</h1>
               <p className="studio-workspace__lede">{t('home.dailyDiscoveryLede')}</p>
             </>
+          ) : visibleTab === 'impact' ? (
+            <>
+              <h1 className="studio-workspace__title">{t('home.impactTitle')}</h1>
+              <p className="studio-workspace__lede">{t('home.impactLede')}</p>
+            </>
           ) : (
             <>
               <h1 className="studio-workspace__title">{t('home.sessionsTitle')}</h1>
@@ -276,6 +292,18 @@ export default function CreatorHome() {
                 onClick={() => setActiveTab('create')}
               >
                 {t('home.tabCreate')}
+              </button>
+            ) : null}
+            {impactTabVisible ? (
+              <button
+                type="button"
+                className={`studio-workspace__tab${
+                  visibleTab === 'impact' ? ' studio-workspace__tab--active' : ''
+                }`}
+                aria-current={visibleTab === 'impact' ? 'page' : undefined}
+                onClick={() => setActiveTab('impact')}
+              >
+                {t('home.tabImpact')}
               </button>
             ) : null}
             {sessionsTabVisible ? (
@@ -399,6 +427,8 @@ export default function CreatorHome() {
               ) : null}
             </ul>
           </section>
+        ) : visibleTab === 'impact' ? (
+          <CreatorImpactDashboard active />
         ) : visibleTab === 'sessions' ? (
           <MyGuidedSessions active />
         ) : visibleTab === 'challenges' ? (

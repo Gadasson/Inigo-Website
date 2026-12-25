@@ -3,11 +3,13 @@ import {
   GUIDED_SESSIONS_CAPABILITY,
   RECIPES_CAPABILITY,
   hasContentReviewStudioAccess,
+  hasCreatorImpactStudioAccess,
   hasDailyDiscoveryStudioAccess,
   hasDailyQuotesStudioAccess,
   hasSafetyLibraryStudioAccess,
   hasStudioCapability,
   type ContentReviewStudioAccess,
+  type CreatorImpactStudioAccess,
   type DailyDiscoveryStudioAccess,
   type DailyQuotesStudioAccess,
   type ParsedStudioAccess,
@@ -59,6 +61,7 @@ export function safetyProfileHref(id: number | string): string {
 
 export type StudioHomeTab =
   | 'create'
+  | 'impact'
   | 'sessions'
   | 'challenges'
   | 'recipes'
@@ -111,7 +114,7 @@ const HOME_TAB_CAPABILITY = {
   challenges: CHALLENGES_CAPABILITY,
   recipes: RECIPES_CAPABILITY,
 } as const satisfies Record<
-  Exclude<StudioHomeTab, 'create' | 'manage' | 'daily-discovery'>,
+  Exclude<StudioHomeTab, 'create' | 'impact' | 'manage' | 'daily-discovery'>,
   StudioCapabilityId
 >;
 
@@ -122,6 +125,7 @@ type StudioHomeAccess = Pick<
   | 'dailyDiscovery'
   | 'dailyQuotes'
   | 'contentReview'
+  | 'creatorImpact'
   | 'guidedSessionOnBehalf'
 >;
 
@@ -143,6 +147,7 @@ export function defaultStudioHomeTab(
   if (!access?.enabled) return 'create';
   if (areasForStudioHome(access).length > 0) return 'create';
   if (hasStudioContentManagementAccess(access)) return 'manage';
+  if (hasCreatorImpactStudioAccess(access)) return 'impact';
   return 'create';
 }
 
@@ -162,6 +167,10 @@ export function resolveStudioHomeTab(
   }
   if (requested === 'daily-discovery') {
     if (hasDailyDiscoveryStudioAccess(access)) return 'daily-discovery';
+    return defaultStudioHomeTab(access);
+  }
+  if (requested === 'impact') {
+    if (hasCreatorImpactStudioAccess(access)) return 'impact';
     return defaultStudioHomeTab(access);
   }
   if (requested === 'sessions') {
@@ -233,6 +242,8 @@ export type StudioHomeView = {
   contentReview: ContentReviewStudioAccess;
   showSafetyProfiles: boolean;
   showContentManagement: boolean;
+  showCreatorImpact: boolean;
+  creatorImpact: CreatorImpactStudioAccess;
   showNeutralEmpty: boolean;
 };
 
@@ -246,6 +257,7 @@ export function studioHomeView(
         | 'dailyDiscovery'
         | 'dailyQuotes'
         | 'contentReview'
+        | 'creatorImpact'
         | 'guidedSessionOnBehalf'
       >
     | null
@@ -260,6 +272,7 @@ export function studioHomeView(
     can_approve_safety_profiles: false,
     can_edit_safety_drafts: false,
   };
+  const emptyImpact = { enabled: false };
   if (!access?.enabled) {
     return {
       areas: [],
@@ -274,6 +287,8 @@ export function studioHomeView(
       contentReview: emptyReview,
       showSafetyProfiles: false,
       showContentManagement: false,
+      showCreatorImpact: false,
+      creatorImpact: emptyImpact,
       showNeutralEmpty: false,
     };
   }
@@ -282,6 +297,7 @@ export function studioHomeView(
   const showDailyQuotes = hasDailyQuotesStudioAccess(access);
   const showContentReview = hasContentReviewStudioAccess(access);
   const showSafetyProfiles = hasSafetyLibraryStudioAccess(access);
+  const showCreatorImpact = hasCreatorImpactStudioAccess(access);
   return {
     areas,
     showSessionList: areas.some((area) => area.capability === GUIDED_SESSIONS_CAPABILITY),
@@ -315,11 +331,14 @@ export function studioHomeView(
     showSafetyProfiles,
     showContentManagement:
       showDailyDiscovery || showDailyQuotes || showContentReview || showSafetyProfiles,
+    showCreatorImpact,
+    creatorImpact: showCreatorImpact ? { enabled: true } : emptyImpact,
     showNeutralEmpty:
       areas.length === 0 &&
       !showDailyDiscovery &&
       !showDailyQuotes &&
       !showContentReview &&
-      !showSafetyProfiles,
+      !showSafetyProfiles &&
+      !showCreatorImpact,
   };
 }

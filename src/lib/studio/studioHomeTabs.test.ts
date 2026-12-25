@@ -31,6 +31,8 @@ describe('studio home creator and management tabs', () => {
     assert.equal(resolveStudioHomeTab(null, parsed), 'create');
     assert.equal(resolveStudioHomeTab('manage', parsed), 'create');
     assert.equal(resolveStudioHomeTab('sessions', parsed), 'sessions');
+    assert.equal(resolveStudioHomeTab('impact', parsed), 'create');
+    assert.equal(home.showCreatorImpact, false);
     assert.equal(studioHomeHref('manage'), '/studio?tab=manage');
     assert.equal(CONTENT_MANAGEMENT_HREF, '/studio?tab=manage');
   });
@@ -172,6 +174,84 @@ describe('studio home creator and management tabs', () => {
     assert.equal(resolveStudioHomeTab('manage', parsed), 'manage');
     assert.equal(studioHomeHref('sessions'), '/studio?tab=sessions');
     assert.equal(studioHomeHref('create'), '/studio');
+    assert.equal(studioHomeHref('impact'), '/studio?tab=impact');
+  });
+
+  it('opens My Impact only when creator_impact.enabled is true', () => {
+    const enabled = access({
+      enabled: true,
+      capabilities: { guided_sessions: true },
+      creator_impact: { enabled: true },
+    });
+    const enabledHome = studioHomeView(enabled);
+    assert.equal(enabled.creatorImpact.enabled, true);
+    assert.equal(enabledHome.showCreatorImpact, true);
+    assert.equal(resolveStudioHomeTab('impact', enabled), 'impact');
+    assert.equal(resolveStudioHomeTab(null, enabled), 'create');
+
+    const disabled = access({
+      enabled: true,
+      capabilities: { guided_sessions: true },
+      creator_impact: { enabled: false },
+    });
+    assert.equal(studioHomeView(disabled).showCreatorImpact, false);
+    assert.equal(resolveStudioHomeTab('impact', disabled), 'create');
+
+    const missing = access({
+      enabled: true,
+      capabilities: { guided_sessions: true },
+    });
+    assert.equal(missing.creatorImpact.enabled, false);
+    assert.equal(studioHomeView(missing).showCreatorImpact, false);
+    assert.equal(resolveStudioHomeTab('impact', missing), 'create');
+
+    const unknown = access({
+      enabled: true,
+      capabilities: { guided_sessions: true },
+      creator_impact: { enabled: 'yes' },
+    });
+    assert.equal(unknown.creatorImpact.enabled, false);
+    assert.equal(resolveStudioHomeTab('impact', unknown), 'create');
+  });
+
+  it('does not infer Impact access from guided sessions, staff, or on-behalf', () => {
+    const sessionsOnly = access({
+      enabled: true,
+      capabilities: { guided_sessions: true },
+    });
+    assert.equal(studioHomeView(sessionsOnly).showCreatorImpact, false);
+
+    const staffOnly = access({
+      enabled: true,
+      capabilities: { guided_sessions: false, challenges: false, recipes: false },
+      content_review: { can_review: true, can_publish: true },
+    });
+    assert.equal(studioHomeView(staffOnly).showCreatorImpact, false);
+    assert.equal(resolveStudioHomeTab('impact', staffOnly), 'manage');
+
+    const operator = access({
+      enabled: true,
+      capabilities: { guided_sessions: false },
+      guided_sessions: { can_create_on_behalf: true, can_create_self: false },
+    });
+    assert.equal(studioHomeView(operator).showSessionList, true);
+    assert.equal(studioHomeView(operator).showCreatorImpact, false);
+    assert.equal(resolveStudioHomeTab('impact', operator), 'create');
+  });
+
+  it('lands impact-only accounts on My Impact and hides unauthorized deep links', () => {
+    const parsed = access({
+      enabled: true,
+      capabilities: { guided_sessions: false, challenges: false, recipes: false },
+      creator_impact: { enabled: true },
+    });
+    const home = studioHomeView(parsed);
+    assert.equal(home.showCreatorImpact, true);
+    assert.equal(home.showNeutralEmpty, false);
+    assert.equal(home.areas.length, 0);
+    assert.equal(resolveStudioHomeTab(null, parsed), 'impact');
+    assert.equal(resolveStudioHomeTab('impact', parsed), 'impact');
+    assert.equal(resolveStudioHomeTab('sessions', parsed), 'impact');
   });
 
   it('wires homepage copy, card split, and management return links', () => {
@@ -182,6 +262,9 @@ describe('studio home creator and management tabs', () => {
       readFileSync(join(process.cwd(), 'messages/studio.he.json'), 'utf8'),
     ) as { home: Record<string, string>; create: Record<string, string> };
     assert.equal(he.home.tabCreate, 'יצירה');
+    assert.equal(he.home.tabImpact, 'נתונים ותובנות');
+    assert.equal(he.home.impactTitle, 'נתונים ותובנות');
+    assert.equal(he.home.impactLede, 'סקירה של התרגולים, הקהל והפעילות שלך באיניגו.');
     assert.equal(he.home.tabSessions, 'הסשנים שלי');
     assert.equal(he.home.tabChallenges, 'האתגרים שלי');
     assert.equal(he.home.tabRecipes, 'המתכונים שלי');
@@ -189,6 +272,9 @@ describe('studio home creator and management tabs', () => {
     assert.equal(he.home.manageTitle, 'ניהול התוכן של איניגו');
     assert.equal(he.home.manageLede, 'מרחב לבדיקה, עריכה ופרסום של התכנים באיניגו.');
     assert.equal(en.home.tabCreate, 'Create');
+    assert.equal(en.home.tabImpact, 'Analytics & Insights');
+    assert.equal(en.home.impactTitle, 'Analytics & Insights');
+    assert.equal(en.home.impactLede, 'An overview of your practices, audience and activity on Inigo.');
     assert.equal(en.home.tabSessions, 'My Sessions');
     assert.equal(en.home.tabChallenges, 'My Challenges');
     assert.equal(en.home.tabRecipes, 'My Recipes');
@@ -205,6 +291,9 @@ describe('studio home creator and management tabs', () => {
     );
     assert.equal(homeSource.includes('tabDailyDiscovery'), false);
     assert.match(homeSource, /t\('home.tabManage'\)/);
+    assert.match(homeSource, /t\('home.tabImpact'\)/);
+    assert.match(homeSource, /visibleTab === 'impact'/);
+    assert.match(homeSource, /CreatorImpactDashboard active/);
     assert.match(homeSource, /studio-workspace__cards--manage/);
     assert.match(homeSource, /visibleTab === 'manage'/);
     assert.match(homeSource, /DailyDiscoveryBoard embedded/);

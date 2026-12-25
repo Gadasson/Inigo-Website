@@ -64,6 +64,15 @@ export type ContentReviewStudioAccess = {
   can_edit_safety_drafts: boolean;
 };
 
+/**
+ * Creator Impact tab. Open only when bootstrap sends
+ * `studio_access.creator_impact.enabled === true`.
+ * Missing, false, or unknown values keep the tab closed.
+ */
+export type CreatorImpactStudioAccess = {
+  enabled: boolean;
+};
+
 export type StudioAccessContract = 'capabilities' | 'legacy' | 'invalid';
 
 /**
@@ -80,6 +89,7 @@ export type ParsedStudioAccess = {
   dailyDiscovery: DailyDiscoveryStudioAccess;
   dailyQuotes: DailyQuotesStudioAccess;
   contentReview: ContentReviewStudioAccess;
+  creatorImpact: CreatorImpactStudioAccess;
   ai: StudioAiAccess;
   guidedSessionOnBehalf: GuidedSessionOnBehalfAccess;
 };
@@ -93,6 +103,7 @@ export type StudioAccessInfo = {
   daily_discovery?: unknown;
   daily_quotes?: unknown;
   content_review?: unknown;
+  creator_impact?: unknown;
   ai?: unknown;
   guided_sessions?: unknown;
 };
@@ -134,6 +145,10 @@ export const EMPTY_CONTENT_REVIEW_ACCESS: ContentReviewStudioAccess = {
   can_edit_safety_drafts: false,
 };
 
+export const EMPTY_CREATOR_IMPACT_ACCESS: CreatorImpactStudioAccess = {
+  enabled: false,
+};
+
 export function emptyStudioCapabilities(): StudioCapabilities {
   return { ...EMPTY_CAPABILITIES };
 }
@@ -148,6 +163,10 @@ export function emptyDailyQuotesAccess(): DailyQuotesStudioAccess {
 
 export function emptyContentReviewAccess(): ContentReviewStudioAccess {
   return { ...EMPTY_CONTENT_REVIEW_ACCESS };
+}
+
+export function emptyCreatorImpactAccess(): CreatorImpactStudioAccess {
+  return { ...EMPTY_CREATOR_IMPACT_ACCESS };
 }
 
 function sameStringList(left: readonly string[], right: readonly string[]): boolean {
@@ -208,6 +227,7 @@ export function parsedStudioAccessEqual(
     left.contentReview.can_approve_safety_profiles ===
       right.contentReview.can_approve_safety_profiles &&
     left.contentReview.can_edit_safety_drafts === right.contentReview.can_edit_safety_drafts &&
+    left.creatorImpact.enabled === right.creatorImpact.enabled &&
     studioAiAccessFieldsEqual(left.ai, right.ai) &&
     left.guidedSessionOnBehalf.canCreate === right.guidedSessionOnBehalf.canCreate &&
     left.guidedSessionOnBehalf.canCreateSelf === right.guidedSessionOnBehalf.canCreateSelf &&
@@ -274,6 +294,11 @@ function contentReviewFrom(value: unknown): ContentReviewStudioAccess {
   };
 }
 
+function creatorImpactFrom(value: unknown): CreatorImpactStudioAccess {
+  if (!isRecord(value)) return emptyCreatorImpactAccess();
+  return { enabled: value.enabled === true };
+}
+
 function hasAnyContentReviewPerm(access: ContentReviewStudioAccess): boolean {
   return (
     access.can_review ||
@@ -293,6 +318,7 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
     dailyDiscovery: emptyDailyDiscoveryAccess(),
     dailyQuotes: emptyDailyQuotesAccess(),
     contentReview: emptyContentReviewAccess(),
+    creatorImpact: emptyCreatorImpactAccess(),
     ai: EMPTY_STUDIO_AI_ACCESS,
     guidedSessionOnBehalf: { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
   };
@@ -335,6 +361,12 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
  * - Session queue/detail: `can_review` or `can_publish`.
  * - Safety library: any content-review / safety permission flag.
  * - Content Review perms never grant creator capabilities or other ops areas.
+ *
+ * Creator Impact:
+ * - Read from `studio_access.creator_impact.enabled`.
+ * - Only boolean true opens the tab when Studio `enabled` is true.
+ * - Missing, false, or unknown values keep the tab closed.
+ * - Guided sessions, staff perms, and on-behalf access never grant Impact.
  */
 export function parseStudioAccess(
   bootstrap: StudioBootstrapResponse | null | undefined,
@@ -346,6 +378,7 @@ export function parseStudioAccess(
   const dailyDiscovery = dailyDiscoveryFrom(access.daily_discovery);
   const dailyQuotes = dailyQuotesFrom(access.daily_quotes);
   const contentReview = contentReviewFrom(access.content_review);
+  const creatorImpact = creatorImpactFrom(access.creator_impact);
   const ai = Object.prototype.hasOwnProperty.call(access, 'ai')
     ? parseStudioAiAccess(access.ai)
     : EMPTY_STUDIO_AI_ACCESS;
@@ -368,6 +401,7 @@ export function parseStudioAccess(
       dailyDiscovery: enabled ? dailyDiscovery : emptyDailyDiscoveryAccess(),
       dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
       contentReview: enabled ? contentReview : emptyContentReviewAccess(),
+      creatorImpact: enabled ? creatorImpact : emptyCreatorImpactAccess(),
       ai: enabled ? ai : EMPTY_STUDIO_AI_ACCESS,
       guidedSessionOnBehalf: enabled
         ? guidedSessionOnBehalf
@@ -385,6 +419,7 @@ export function parseStudioAccess(
     dailyDiscovery: enabled ? dailyDiscovery : emptyDailyDiscoveryAccess(),
     dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
     contentReview: enabled ? contentReview : emptyContentReviewAccess(),
+    creatorImpact: enabled ? creatorImpact : emptyCreatorImpactAccess(),
     ai: enabled ? ai : EMPTY_STUDIO_AI_ACCESS,
     guidedSessionOnBehalf: enabled
       ? guidedSessionOnBehalf
@@ -483,6 +518,14 @@ export function hasSafetyLibraryStudioAccess(
 ): boolean {
   if (!access?.enabled) return false;
   return hasAnyContentReviewPerm(access.contentReview);
+}
+
+/** Creator Impact tab: Studio enabled and `creator_impact.enabled === true`. */
+export function hasCreatorImpactStudioAccess(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'creatorImpact'> | null | undefined,
+): boolean {
+  if (!access?.enabled) return false;
+  return access.creatorImpact.enabled === true;
 }
 
 export async function fetchStudioBootstrap(

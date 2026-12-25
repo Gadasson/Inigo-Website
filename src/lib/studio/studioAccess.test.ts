@@ -65,6 +65,9 @@ function granted(
       can_approve_safety_profiles: false,
       can_edit_safety_drafts: false,
     },
+    creatorImpact: {
+      enabled: false,
+    },
     ai: {
       available: false,
       enabled: false,

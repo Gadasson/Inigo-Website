@@ -12,6 +12,7 @@ import {
 } from 'react';
 import {
   emptyContentReviewAccess,
+  emptyCreatorImpactAccess,
   emptyDailyDiscoveryAccess,
   emptyDailyQuotesAccess,
   emptyStudioCapabilities,
@@ -20,6 +21,7 @@ import {
   serverSupportsGratitudeChallengeStep,
   serverSupportsPhotoChallengeStep,
   type ContentReviewStudioAccess,
+  type CreatorImpactStudioAccess,
   type DailyDiscoveryStudioAccess,
   type DailyQuotesStudioAccess,
   type StudioCapabilities,
@@ -73,6 +75,7 @@ type StudioAccessContextValue = {
   dailyDiscovery: DailyDiscoveryStudioAccess;
   dailyQuotes: DailyQuotesStudioAccess;
   contentReview: ContentReviewStudioAccess;
+  creatorImpact: CreatorImpactStudioAccess;
   ai: StudioAiAccess;
   guidedSessionOnBehalf: GuidedSessionOnBehalfAccess;
   gratitudeStepSupported: boolean;
@@ -220,6 +223,8 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
     enabled && session.access ? session.access.dailyQuotes : emptyDailyQuotesAccess();
   const contentReview =
     enabled && session.access ? session.access.contentReview : emptyContentReviewAccess();
+  const creatorImpact =
+    enabled && session.access ? session.access.creatorImpact : emptyCreatorImpactAccess();
   const ai = enabled && session.access ? session.access.ai : EMPTY_STUDIO_AI_ACCESS;
   const guidedSessionOnBehalf =
     enabled && session.access
@@ -237,6 +242,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       dailyDiscovery,
       dailyQuotes,
       contentReview,
+      creatorImpact,
       ai,
       guidedSessionOnBehalf,
       gratitudeStepSupported,
@@ -251,6 +257,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       dailyDiscovery,
       dailyQuotes,
       contentReview,
+      creatorImpact,
       ai,
       guidedSessionOnBehalf,
       gratitudeStepSupported,

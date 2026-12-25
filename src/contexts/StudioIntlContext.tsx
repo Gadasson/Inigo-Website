@@ -12,18 +12,25 @@ import {
 import { NextIntlClientProvider } from 'next-intl';
 import enMessages from '../../messages/studio.en.json';
 import heMessages from '../../messages/studio.he.json';
+import {
+  DEFAULT_STUDIO_LOCALE,
+  STUDIO_LOCALE_STORAGE_KEY,
+  STUDIO_LOCALES,
+  STUDIO_SITE_LOCALE_STORAGE_KEY,
+  isStudioLocale,
+  parseStudioLocale,
+  studioLocaleCookieHeader,
+  type StudioLocale,
+} from '@/lib/studio/studioLocale';
 
 /**
  * Studio UI locale — independent from the marketing site locale and from the
  * guided session *content* language field. Studio lives outside the `[locale]`
  * route tree, so it manages its own locale, persistence, and text direction.
  */
-export type StudioLocale = 'en' | 'he';
+export type { StudioLocale };
+export { STUDIO_LOCALES };
 
-export const STUDIO_LOCALES: StudioLocale[] = ['en', 'he'];
-
-const STORAGE_KEY = 'inigo-studio-locale';
-const DEFAULT_LOCALE: StudioLocale = 'en';
 /** Fixed timezone so SSR and client date formatting stay in sync. */
 const STUDIO_TIME_ZONE = 'Asia/Jerusalem';
 
@@ -36,18 +43,15 @@ type StudioLocaleContextValue = {
   locale: StudioLocale;
   setLocale: (locale: StudioLocale) => void;
   toggleLocale: () => void;
+  hydrateLocale: () => void;
 };
 
 const StudioLocaleContext = createContext<StudioLocaleContextValue | undefined>(undefined);
 
-function isStudioLocale(value: unknown): value is StudioLocale {
-  return value === 'en' || value === 'he';
-}
-
 /** Match next-intl / Accept-Language: Hebrew browsers → he, otherwise en. */
 function detectBrowserStudioLocale(): StudioLocale {
   if (typeof navigator === 'undefined') {
-    return DEFAULT_LOCALE;
+    return DEFAULT_STUDIO_LOCALE;
   }
 
   const languages = navigator.languages?.length
@@ -61,18 +65,18 @@ function detectBrowserStudioLocale(): StudioLocale {
     }
   }
 
-  return DEFAULT_LOCALE;
+  return DEFAULT_STUDIO_LOCALE;
 }
 
 function readPersistedStudioLocale(): StudioLocale | null {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(STUDIO_LOCALE_STORAGE_KEY);
     if (isStudioLocale(stored)) {
       return stored;
     }
 
     // Honor marketing-site language when the user already chose one there.
-    const siteLocale = localStorage.getItem('inigo-locale');
+    const siteLocale = localStorage.getItem(STUDIO_SITE_LOCALE_STORAGE_KEY);
     if (isStudioLocale(siteLocale)) {
       return siteLocale;
     }
@@ -83,22 +87,42 @@ function readPersistedStudioLocale(): StudioLocale | null {
   return null;
 }
 
-export function StudioIntlProvider({ children }: { children: ReactNode }) {
-  // Deterministic on server + first client render to avoid hydration mismatch;
-  // locale is resolved from storage or browser language right after mount.
-  const [locale, setLocaleState] = useState<StudioLocale>(DEFAULT_LOCALE);
+function persistStudioLocale(locale: StudioLocale) {
+  try {
+    localStorage.setItem(STUDIO_LOCALE_STORAGE_KEY, locale);
+  } catch {
+    /* ignore persistence failures */
+  }
 
-  useEffect(() => {
-    setLocaleState(readPersistedStudioLocale() ?? detectBrowserStudioLocale());
+  try {
+    document.cookie = studioLocaleCookieHeader(locale);
+  } catch {
+    /* ignore cookie failures */
+  }
+}
+
+export function StudioIntlProvider({
+  children,
+  initialLocale = DEFAULT_STUDIO_LOCALE,
+}: {
+  children: ReactNode;
+  initialLocale?: StudioLocale;
+}) {
+  // Cookie-backed initial locale keeps SSR and the first client render identical.
+  // Stored/browser locale is applied only after the Suspense tree has hydrated.
+  const [locale, setLocaleState] = useState<StudioLocale>(
+    parseStudioLocale(initialLocale) ?? DEFAULT_STUDIO_LOCALE,
+  );
+
+  const hydrateLocale = useCallback(() => {
+    const next = readPersistedStudioLocale() ?? detectBrowserStudioLocale();
+    setLocaleState(next);
+    persistStudioLocale(next);
   }, []);
 
   const setLocale = useCallback((next: StudioLocale) => {
     setLocaleState(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      /* ignore persistence failures */
-    }
+    persistStudioLocale(next);
   }, []);
 
   const toggleLocale = useCallback(() => {
@@ -108,8 +132,8 @@ export function StudioIntlProvider({ children }: { children: ReactNode }) {
   const dir: 'rtl' | 'ltr' = locale === 'he' ? 'rtl' : 'ltr';
 
   const value = useMemo(
-    () => ({ locale, setLocale, toggleLocale }),
-    [locale, setLocale, toggleLocale],
+    () => ({ locale, setLocale, toggleLocale, hydrateLocale }),
+    [locale, setLocale, toggleLocale, hydrateLocale],
   );
 
   return (
@@ -121,6 +145,21 @@ export function StudioIntlProvider({ children }: { children: ReactNode }) {
       </NextIntlClientProvider>
     </StudioLocaleContext.Provider>
   );
+}
+
+/**
+ * Apply persisted/browser locale after StudioGate hydrates. StudioGate uses
+ * `useSearchParams()`, so it can hydrate later than this provider. Switching
+ * language in the provider mount effect made the loading label disagree with SSR.
+ */
+export function StudioLocaleSync() {
+  const { hydrateLocale } = useStudioLocale();
+
+  useEffect(() => {
+    hydrateLocale();
+  }, [hydrateLocale]);
+
+  return null;
 }
 
 export function useStudioLocale(): StudioLocaleContextValue {
