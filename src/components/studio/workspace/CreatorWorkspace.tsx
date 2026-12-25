@@ -23,6 +23,7 @@ type Props = {
   readiness?: WorkspaceReadiness | null;
   welcomeMessage?: string | null;
   onDismissWelcome?: () => void;
+  belowTitle?: ReactNode;
   children: ReactNode;
 };
 
@@ -38,6 +39,7 @@ export default function CreatorWorkspace({
   readiness = null,
   welcomeMessage = null,
   onDismissWelcome,
+  belowTitle = null,
   children,
 }: Props) {
   const t = useTranslations('editor');
@@ -73,6 +75,8 @@ export default function CreatorWorkspace({
           </p>
         ) : null}
       </header>
+
+      {belowTitle}
 
       <nav className="creator-workspace__tabs" aria-label={t('tabsAria')}>
         {CREATOR_WORKSPACE_SECTIONS.map((section) => (

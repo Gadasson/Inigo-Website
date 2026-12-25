@@ -134,6 +134,10 @@ export type StudioGuidedSession = {
   created_on_behalf?: boolean | null;
   ownership_resolution?: 'creator_owned' | 'platform_owned' | null;
   ownership?: GuidedSessionOwnership | null;
+  /** Server eligibility for instructor reassignment. Absent on older servers. */
+  can_reassign_instructor?: boolean | null;
+  /** Present when reassignment is blocked. Absent on older servers. */
+  reassignment_block_reason?: string | null;
 };
 
 export type AttachGuidedSessionMediaPayload = {
@@ -261,6 +265,19 @@ export function parseStudioGuidedSession(value: unknown): StudioGuidedSession | 
     created_on_behalf: createdOnBehalf,
     ownership_resolution: ownershipResolution,
     instructor: asString(value.instructor) ?? session.instructor,
+    updated_at: asString(value.updated_at) ?? session.updated_at,
+    can_reassign_instructor:
+      value.can_reassign_instructor === true
+        ? true
+        : value.can_reassign_instructor === false
+          ? false
+          : null,
+    reassignment_block_reason:
+      typeof value.reassignment_block_reason === 'string' && value.reassignment_block_reason.trim()
+        ? value.reassignment_block_reason.trim()
+        : value.reassignment_block_reason === null
+          ? null
+          : undefined,
   };
   return {
     ...parsed,

@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import {
   getGuidedSession,
+  parseStudioGuidedSession,
   updateGuidedSessionDraft,
   type StudioGuidedSession,
 } from '@/lib/api/studioGuidedSessions';
@@ -66,10 +67,31 @@ import GuidedSessionFormFields from '@/components/studio/GuidedSessionFormFields
 import CreatorWorkspace from '@/components/studio/workspace/CreatorWorkspace';
 import WorkspaceOverview from '@/components/studio/workspace/WorkspaceOverview';
 import GuidedSessionOwnershipIndicator from '@/components/studio/guided-session/GuidedSessionOwnershipIndicator';
+import GuidedSessionInstructorSection from '@/components/studio/guided-session/GuidedSessionInstructorSection';
+import GuidedSessionInstructorReassignDialog from '@/components/studio/guided-session/GuidedSessionInstructorReassignDialog';
 import {
-  sessionOwnershipIsLocked,
+  canCreateGuidedSessionForSelf,
   shouldShowOwnershipIndicator,
+  type OwnershipSelection,
 } from '@/lib/studio/guidedSessionOnBehalf';
+import {
+  reassignGuidedSessionInstructor,
+} from '@/lib/api/studioGuidedSessionOnBehalf';
+import {
+  buildReassignmentPayload,
+  currentReassignmentSelection,
+  getStudioReassignmentBlockReason,
+  instructorDisplayForSession,
+  applyAuthoritativeReassignmentForm,
+  applyAuthoritativeReassignmentSession,
+  instructorCreditIsLocked,
+  notifyGuidedSessionLibraryChanged,
+  reassignmentErrorMessageKey,
+  serverSessionUpdatedAt,
+  sessionAllowsInstructorReassignment,
+  sessionMediaIsProcessing,
+  sessionShowsInstructorReassignmentSection,
+} from '@/lib/studio/guidedSessionInstructorReassignment';
 
 const GuidedSessionWorkspaceTabs = dynamic(
   () => import('@/components/studio/guided-session/GuidedSessionWorkspaceTabs'),
@@ -109,10 +131,11 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { getIdToken } = useAuth();
-  const { guidedSessionOnBehalf, refresh } = useStudioAccess();
+  const { user, getIdToken } = useAuth();
+  const { guidedSessionOnBehalf, capabilities: studioCapabilities, refresh } = useStudioAccess();
   const locale = useLocale();
   const t = useTranslations('editor');
+  const tReassign = useTranslations('reassign');
   const ts = useTranslations('status');
   const tSessions = useTranslations('sessions');
   const tf = useTranslations('fields');
@@ -138,6 +161,16 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     uploading: false,
     attachPending: false,
   });
+  const saveInFlightRef = useRef(false);
+  const reassignInFlightRef = useRef(false);
+  const sessionRef = useRef<StudioGuidedSession | null>(null);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [reassignBusy, setReassignBusy] = useState(false);
+  const [reassignError, setReassignError] = useState<string | null>(null);
+  const [reassignSuccess, setReassignSuccess] = useState<string | null>(null);
+  const [authorizationLost, setAuthorizationLost] = useState(false);
+
+  sessionRef.current = session;
 
   const activeSection = parseCreatorWorkspaceSection(searchParams.get('section'));
 
@@ -428,6 +461,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
       }
 
       setSaveState('saving');
+      saveInFlightRef.current = true;
       setSaveError(null);
       setTimeSuitabilityError(null);
 
@@ -449,6 +483,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
         baselineRef.current = nextBaseline;
         blockedLivePatchRef.current = null;
         setBaseline(nextBaseline);
+        sessionRef.current = updated;
         setSession(updated);
         setStatus(updated.status);
         if (nextBaseline.practice) {
@@ -498,6 +533,8 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           setSaveError(parseStudioApiError(err));
         }
         setSaveState('error');
+      } finally {
+        saveInFlightRef.current = false;
       }
     }, AUTOSAVE_MS);
 
@@ -538,6 +575,193 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     if (saveState === 'error') return t('saveFailed');
     return sessionTimestampDisplay;
   }, [mediaActivity, saveState, sessionTimestampDisplay, t]);
+
+  const showInstructorReassignmentSection =
+    !authorizationLost && sessionShowsInstructorReassignmentSection(guidedSessionOnBehalf, session);
+  const canReassignInstructor =
+    !authorizationLost && sessionAllowsInstructorReassignment(guidedSessionOnBehalf, session);
+  const mediaProcessingBlocksReassignment = sessionMediaIsProcessing(session);
+  const canCreateForSelf = canCreateGuidedSessionForSelf(
+    studioCapabilities.guided_sessions,
+    guidedSessionOnBehalf,
+  );
+  const selfInstructorName =
+    user?.displayName?.trim() || user?.email?.split('@')[0] || user?.email || '';
+  const instructorDisplay = session
+    ? instructorDisplayForSession(session, guidedSessionOnBehalf.platformDisplayName)
+    : { name: form?.instructor ?? '', photoUrl: null };
+
+  const waitForAutosave = useCallback(async () => {
+    const started = Date.now();
+    while (saveInFlightRef.current && Date.now() - started < 8000) {
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+    }
+    return !saveInFlightRef.current;
+  }, []);
+
+  const flushPendingAutosave = useCallback(async (): Promise<StudioGuidedSession | null> => {
+    if (!form || !baselineRef.current || saveMode === 'none') {
+      return saveState === 'error' ? null : sessionRef.current;
+    }
+    const idle = await waitForAutosave();
+    if (!idle) return null;
+    if (saveState === 'error') return null;
+    const currentBaseline = baselineRef.current;
+    if (!currentBaseline) return null;
+    const pendingPatch =
+      saveMode === 'draft'
+        ? buildGuidedSessionPatch(form, currentBaseline)
+        : buildLiveGuidedSessionPatch(form, currentBaseline);
+    if (
+      liveAutosaveDecision(
+        pendingPatch,
+        saveMode === 'live' ? blockedLivePatchRef.current : null,
+      ) !== 'save'
+    ) {
+      return sessionRef.current;
+    }
+
+    setSaveState('saving');
+    saveInFlightRef.current = true;
+    setSaveError(null);
+    try {
+      const token = await getIdToken();
+      const currentSession = sessionRef.current;
+      const returnedToken = creatorReturnedPatchToken(currentSession);
+      const updated = await updateGuidedSessionDraft(
+        sessionId,
+        returnedToken ? { ...pendingPatch, expected_updated_at: returnedToken } : pendingPatch,
+        token,
+      );
+      const nextBaseline = applyAuthoringTaxonomyToForm(
+        sessionToEditorForm(updated),
+        updated,
+        taxonomy,
+      );
+      baselineRef.current = nextBaseline;
+      setBaseline(nextBaseline);
+      sessionRef.current = updated;
+      setSession(updated);
+      setStatus(updated.status);
+      setSaveState('saved');
+      return updated;
+    } catch (err) {
+      if (err instanceof StudioApiError && err.status === 403) refresh();
+      setSaveError(parseStudioApiError(err));
+      setSaveState('error');
+      return null;
+    } finally {
+      saveInFlightRef.current = false;
+    }
+  }, [
+    form,
+    getIdToken,
+    refresh,
+    saveMode,
+    saveState,
+    sessionId,
+    taxonomy,
+    waitForAutosave,
+  ]);
+
+  const onConfirmReassignment = useCallback(
+    async (selection: OwnershipSelection) => {
+      if (!session || reassignInFlightRef.current) return;
+      if (!sessionAllowsInstructorReassignment(guidedSessionOnBehalf, session)) {
+        setReassignError(tReassign('unsupported'));
+        return;
+      }
+      if (
+        isGuidedSessionMediaBlockingPublish(mediaActivity) ||
+        sessionMediaIsProcessing(sessionRef.current ?? session)
+      ) {
+        setReassignError(tReassign('mediaBusy'));
+        return;
+      }
+      reassignInFlightRef.current = true;
+      setReassignBusy(true);
+      setReassignError(null);
+      setReassignSuccess(null);
+      try {
+        const savedSession = await flushPendingAutosave();
+        if (!savedSession) {
+          setReassignError(tReassign('saveFailed'));
+          return;
+        }
+        const payload = buildReassignmentPayload(selection, serverSessionUpdatedAt(savedSession));
+        if (!payload) {
+          setReassignError(
+            serverSessionUpdatedAt(savedSession)
+              ? tReassign('instructorRequired')
+              : tReassign('missingRevision'),
+          );
+          return;
+        }
+        const token = await getIdToken();
+        const response = await reassignGuidedSessionInstructor(
+          savedSession.id,
+          payload,
+          guidedSessionOnBehalf,
+          token,
+        );
+        const updated = parseStudioGuidedSession(response);
+        if (!updated) throw new StudioApiError('Invalid session payload.', 500, response);
+        const authoritative = applyAuthoritativeReassignmentSession(updated);
+        sessionRef.current = authoritative;
+        setSession(authoritative);
+        setStatus(authoritative.status);
+        setForm((prev) => (prev ? applyAuthoritativeReassignmentForm(prev, authoritative) : prev));
+        setBaseline((prev) => {
+          const next = prev ? applyAuthoritativeReassignmentForm(prev, authoritative) : prev;
+          baselineRef.current = next;
+          return next;
+        });
+        setReassignOpen(false);
+        setReassignSuccess(tReassign('success'));
+        notifyGuidedSessionLibraryChanged();
+      } catch (err) {
+        const code = getStudioApiErrorCode(err);
+        const blockReason = getStudioReassignmentBlockReason(err);
+        const status = err instanceof StudioApiError ? err.status : null;
+        const messageKey = reassignmentErrorMessageKey(
+          code === 'media_processing' || blockReason === 'media_processing' ? 'media_processing' : code,
+          status,
+        );
+        if (messageKey === 'permissionLost') {
+          refresh();
+          setAuthorizationLost(true);
+          setReassignError(tReassign('permissionLost'));
+        } else if (messageKey === 'staleRevision' || messageKey === 'notEligible') {
+          setReassignError(tReassign(messageKey));
+          try {
+            const token = await getIdToken();
+            const fresh = await getGuidedSession(sessionId, token);
+            sessionRef.current = applyAuthoritativeReassignmentSession(fresh);
+            setSession(fresh);
+          } catch {
+            /* Keep the editor state and the stale-revision message. */
+          }
+        } else if (messageKey) {
+          setReassignError(tReassign(messageKey));
+        } else {
+          setReassignError(parseStudioApiError(err));
+        }
+      } finally {
+        reassignInFlightRef.current = false;
+        setReassignBusy(false);
+      }
+    },
+    [
+      flushPendingAutosave,
+      getIdToken,
+      guidedSessionOnBehalf,
+      mediaActivity,
+      refresh,
+      session,
+      sessionId,
+      tReassign,
+    ],
+  );
 
   const workspaceReadiness = useMemo(() => {
     if (!session || !form) return null;
@@ -588,6 +812,46 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           readiness={isEditable ? workspaceReadiness : null}
       welcomeMessage={welcomeVisible && isEditable ? t('welcomeHint') : null}
       onDismissWelcome={dismissWelcome}
+      belowTitle={
+        <>
+          {showInstructorReassignmentSection ? (
+            <GuidedSessionInstructorSection
+              name={instructorDisplay.name || form.instructor}
+              photoUrl={instructorDisplay.photoUrl}
+              canChange
+              disabled={
+                !canReassignInstructor ||
+                reassignBusy ||
+                saveState === 'saving' ||
+                isGuidedSessionMediaBlockingPublish(mediaActivity) ||
+                mediaProcessingBlocksReassignment
+              }
+              processingNote={
+                mediaProcessingBlocksReassignment || session.reassignment_block_reason === 'media_processing'
+                  ? tReassign('mediaProcessing')
+                  : null
+              }
+              onChange={() => {
+                if (!canReassignInstructor) return;
+                setReassignError(null);
+                setReassignSuccess(null);
+                setReassignOpen(true);
+              }}
+            />
+          ) : shouldShowOwnershipIndicator(session) ? (
+            <GuidedSessionOwnershipIndicator
+              ownership={session.ownership}
+              platformDisplayName={guidedSessionOnBehalf.platformDisplayName}
+              fallbackInstructorName={form.instructor}
+            />
+          ) : null}
+          {reassignSuccess ? (
+            <p className="studio-instructor-section__success" role="status">
+              {reassignSuccess}
+            </p>
+          ) : null}
+        </>
+      }
     >
       {creatorSessionIsRejected(session) ? (
         <section className="studio-cr-creator-banner studio-cr-creator-banner--rejected" role="status">
@@ -630,13 +894,29 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
         </section>
       ) : null}
 
-      {shouldShowOwnershipIndicator(session) ? (
-        <GuidedSessionOwnershipIndicator
-          ownership={session.ownership}
-          platformDisplayName={guidedSessionOnBehalf.platformDisplayName}
-          fallbackInstructorName={form.instructor}
-        />
-      ) : null}
+      <GuidedSessionInstructorReassignDialog
+        open={reassignOpen}
+        access={guidedSessionOnBehalf}
+        current={currentReassignmentSelection(session)}
+        currentName={instructorDisplay.name || form.instructor}
+        currentPhotoUrl={instructorDisplay.photoUrl}
+        currentPublicCredit={form.instructor || session.instructor || ''}
+        selfName={selfInstructorName}
+        allowSelf={canCreateForSelf}
+        busy={reassignBusy}
+        error={reassignError}
+        onCancel={() => {
+          if (!reassignBusy) setReassignOpen(false);
+        }}
+        onConfirm={(selection) => {
+          void onConfirmReassignment(selection);
+        }}
+        onAuthorizationLost={() => {
+          refresh();
+          setAuthorizationLost(true);
+          setReassignError(tReassign('permissionLost'));
+        }}
+      />
 
       {activeSection === 'overview' ? (
         <WorkspaceOverview
@@ -678,9 +958,9 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
             taxonomyLoading={taxonomyLoading}
             taxonomyError={taxonomyError}
             disabled={!canEditDraft && !canEditLiveMetadata}
-            instructorLocked={sessionOwnershipIsLocked(session)}
+            instructorLocked={instructorCreditIsLocked(session)}
             isFieldDisabled={(field) =>
-              (field === 'instructor' && sessionOwnershipIsLocked(session)) ||
+              (field === 'instructor' && instructorCreditIsLocked(session)) ||
               isGuidedSessionFieldDisabled(field, capabilities)
             }
             timeSuitabilityError={timeSuitabilityError}

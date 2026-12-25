@@ -25,6 +25,7 @@ import { formatSessionDate } from '@/lib/studio/formatSessionDate';
 import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
 import { creatorNeedsReturnedEdits, creatorSessionEditorialStatus } from '@/lib/studio/creatorEditorial';
 import { editorialStatusLabelKey } from '@/lib/studio/contentReviewLifecycle';
+import { GUIDED_SESSION_LIBRARY_CHANGED_EVENT } from '@/lib/studio/guidedSessionInstructorReassignment';
 import {
   GUIDED_SESSION_STATUS_FILTERS,
   matchesStatusFilter,
@@ -131,6 +132,15 @@ export default function MyGuidedSessions({ active = true }: Props) {
     if (!active || !user || !canLoadSessions) return;
     void loadSessions();
   }, [active, user, canLoadSessions, loadSessions]);
+
+  useEffect(() => {
+    if (!user || !canLoadSessions) return;
+    const onLibraryChanged = () => {
+      void loadSessions();
+    };
+    window.addEventListener(GUIDED_SESSION_LIBRARY_CHANGED_EVENT, onLibraryChanged);
+    return () => window.removeEventListener(GUIDED_SESSION_LIBRARY_CHANGED_EVENT, onLibraryChanged);
+  }, [user, canLoadSessions, loadSessions]);
 
   const filteredSessions = useMemo(
     () => sessions.filter((session) => matchesStatusFilter(session.status, filter)),

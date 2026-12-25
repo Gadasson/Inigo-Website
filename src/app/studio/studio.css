@@ -5889,6 +5889,80 @@ section.studio-sp-guidance__section--urgent {
   font-weight: 700;
 }
 
+.studio-instructor-section {
+  margin: 0 0 1.25rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid rgba(var(--inigo-accent-rgb), 0.12);
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.studio-instructor-section__label {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #666660;
+}
+
+.studio-instructor-section__row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.studio-instructor-section__name {
+  margin: 0;
+  flex: 1;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--inigo-charcoal);
+}
+
+.studio-instructor-section__change {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--inigo-charcoal);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+.studio-instructor-section__change:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.studio-instructor-section__note {
+  margin: 0.625rem 0 0;
+  font-size: 0.8125rem;
+  color: #666660;
+}
+
+.studio-instructor-section__success {
+  margin: -0.5rem 0 1rem;
+  font-size: 0.875rem;
+  color: #2f6b3a;
+}
+
+.studio-reassign-dialog {
+  width: min(36rem, calc(100vw - 2rem));
+}
+
+.studio-reassign-dialog__selected {
+  margin: 0.75rem 0 0;
+  font-size: 0.875rem;
+}
+
+.studio-reassign-dialog__compare {
+  display: grid;
+  gap: 0.875rem;
+  margin-bottom: 0.75rem;
+}
+
 .studio-on-behalf-library-filters {
   margin-bottom: 0.75rem;
 }

@@ -41,6 +41,11 @@ export type GuidedSessionOnBehalfAccess = {
    * `null` when the field is absent (older servers).
    */
   canCreateSelf: boolean | null;
+  /**
+   * Unused bootstrap hint. Phase 8C eligibility is advertised on session detail
+   * as `can_reassign_instructor`. Older backends omit both.
+   */
+  canReassignInstructor: boolean;
   instructorSearchPath: string | null;
   listScopeParam: string | null;
   listScopes: Partial<Record<GuidedSessionOnBehalfListScope, string>>;
@@ -50,11 +55,15 @@ export type GuidedSessionOnBehalfAccess = {
 export const EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS: GuidedSessionOnBehalfAccess = {
   canCreate: false,
   canCreateSelf: null,
+  canReassignInstructor: false,
   instructorSearchPath: null,
   listScopeParam: null,
   listScopes: {},
   platformDisplayName: 'Inigo',
 };
+
+export const GUIDED_SESSION_REASSIGN_INSTRUCTOR_PATH =
+  '/api/studio/guided-sessions/{id}/reassign-instructor/' as const;
 
 export type StudioSessionGuideIdentity = {
   id: number | null;
@@ -267,6 +276,7 @@ export function parseGuidedSessionOnBehalfAccess(
     canCreate: true,
     canCreateSelf:
       value.can_create_self === true ? true : value.can_create_self === false ? false : null,
+    canReassignInstructor: value.can_reassign_instructor === true,
     instructorSearchPath: INSTRUCTOR_SEARCH_PATH,
     listScopeParam: ON_BEHALF_LIST_SCOPE_PARAM,
     listScopes: {
@@ -389,6 +399,57 @@ export async function listGuidedSessionsForOperator(
       ? `/api/studio/guided-sessions/?${access.listScopeParam}=${encodeURIComponent(advertisedScope)}`
       : '/api/studio/guided-sessions/';
   return studioFetch<unknown>(path, { method: 'GET', token });
+}
+
+export type ReassignInstructorPayload =
+  | { creation_mode: 'self'; expected_updated_at: string }
+  | { creation_mode: 'platform'; expected_updated_at: string }
+  | {
+      creation_mode: 'on_behalf';
+      instructor_guide_id: number;
+      expected_updated_at: string;
+    };
+
+export function guidedSessionReassignInstructorPath(sessionId: number): string {
+  return GUIDED_SESSION_REASSIGN_INSTRUCTOR_PATH.replace('{id}', String(sessionId));
+}
+
+export async function reassignGuidedSessionInstructor(
+  sessionId: number,
+  payload: ReassignInstructorPayload,
+  access: GuidedSessionOnBehalfAccess,
+  token: string | null,
+): Promise<unknown> {
+  if (!hasGuidedSessionOnBehalfAccess(access)) {
+    throw new StudioApiError('Instructor reassignment is not available.', 403, null);
+  }
+  if (!token) {
+    throw new StudioApiError('Not authenticated', 401, null);
+  }
+  if (payload.creation_mode === 'on_behalf' && !asPositiveInt(payload.instructor_guide_id)) {
+    throw new StudioApiError('Select an existing instructor.', 400, null);
+  }
+  const expectedUpdatedAt =
+    typeof payload.expected_updated_at === 'string' && payload.expected_updated_at.length > 0
+      ? payload.expected_updated_at
+      : null;
+  if (!expectedUpdatedAt) {
+    throw new StudioApiError('expected_updated_at is required.', 400, null);
+  }
+
+  const body: Record<string, unknown> = {
+    creation_mode: payload.creation_mode,
+    expected_updated_at: expectedUpdatedAt,
+  };
+  if (payload.creation_mode === 'on_behalf') {
+    body.instructor_guide_id = payload.instructor_guide_id;
+  }
+
+  return studioFetch<unknown>(guidedSessionReassignInstructorPath(sessionId), {
+    method: 'POST',
+    body,
+    token,
+  });
 }
 
 export function stripPrivateInstructorFields<T extends Record<string, unknown>>(value: T): T {
