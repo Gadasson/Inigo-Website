@@ -9,6 +9,7 @@ import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import { CHALLENGES_CAPABILITY } from '@/lib/api/studioBootstrap';
 import { studioAreaManageHref } from '@/lib/studio/studioAreas';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
+import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
 import StudioFieldHint from '@/components/studio/StudioFieldHint';
 import ChallengePracticeTypeGlyph from '@/components/studio/challenges/ChallengePracticeTypeGlyph';
 import ChallengeSessionPicker from '@/components/studio/challenges/ChallengeSessionPicker';
@@ -182,6 +183,7 @@ export default function ChallengeEditor(props: Props) {
   const detailsDirty = challengeDetailsDirty(form, baseline);
   const stepsDirty = challengeStepsDirty(form, baseline);
   const dirty = detailsDirty || stepsDirty;
+  useStudioUnsavedFlag('challenge-editor', dirty || coverFile != null);
   const coverPending = coverFile != null;
   const submitPlan = challengeSubmitPlan({
     mode: props.mode,

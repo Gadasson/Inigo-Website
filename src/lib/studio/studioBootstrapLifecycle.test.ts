@@ -20,7 +20,12 @@ type PendingFetch = {
 };
 
 function result(access = granted): StudioBootstrapResult {
-  return { access, gratitudeStepSupported: false, photoStepSupported: false };
+  return {
+    access,
+    gratitudeStepSupported: false,
+    photoStepSupported: false,
+    creatorIdentity: { publicDisplayName: '', profileImageUrl: null },
+  };
 }
 
 function createHarness() {

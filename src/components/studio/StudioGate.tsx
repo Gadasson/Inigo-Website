@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import StudioAccessNotice from '@/components/studio/StudioAccessNotice';
+import StudioWorkspaceLayout from '@/components/studio/StudioWorkspaceLayout';
 import { authLifecycleIsPending } from '@/lib/firebase/authLifecycle';
 import {
   planStudioGateNavigation,
@@ -121,7 +122,7 @@ export default function StudioGate({ children }: { children: React.ReactNode }) 
   }
 
   if (screen === 'workspace' && authStatus === 'authenticated' && user && status.state === 'connected') {
-    return <>{children}</>;
+    return <StudioWorkspaceLayout>{children}</StudioWorkspaceLayout>;
   }
 
   return <StudioLoading label={t('loading')} />;

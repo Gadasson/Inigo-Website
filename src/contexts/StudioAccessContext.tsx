@@ -13,18 +13,23 @@ import {
 import {
   emptyContentReviewAccess,
   emptyCreatorImpactAccess,
+  emptyCreatorUpdatesAccess,
   emptyDailyDiscoveryAccess,
   emptyDailyQuotesAccess,
   emptyStudioCapabilities,
+  EMPTY_STUDIO_CREATOR_IDENTITY,
   fetchStudioBootstrap,
   parseStudioAccess,
+  parseStudioCreatorIdentity,
   serverSupportsGratitudeChallengeStep,
   serverSupportsPhotoChallengeStep,
   type ContentReviewStudioAccess,
   type CreatorImpactStudioAccess,
+  type CreatorUpdatesStudioAccess,
   type DailyDiscoveryStudioAccess,
   type DailyQuotesStudioAccess,
   type StudioCapabilities,
+  type StudioCreatorIdentity,
   type StudioPublishingLimits,
 } from '@/lib/api/studioBootstrap';
 import { EMPTY_STUDIO_AI_ACCESS, type StudioAiAccess } from '@/lib/api/studioAi';
@@ -76,10 +81,12 @@ type StudioAccessContextValue = {
   dailyQuotes: DailyQuotesStudioAccess;
   contentReview: ContentReviewStudioAccess;
   creatorImpact: CreatorImpactStudioAccess;
+  creatorUpdates: CreatorUpdatesStudioAccess;
   ai: StudioAiAccess;
   guidedSessionOnBehalf: GuidedSessionOnBehalfAccess;
   gratitudeStepSupported: boolean;
   photoStepSupported: boolean;
+  creatorIdentity: StudioCreatorIdentity;
   refresh: () => void;
 };
 
@@ -133,6 +140,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
             access: parseStudioAccess(bootstrap),
             gratitudeStepSupported: serverSupportsGratitudeChallengeStep(bootstrap),
             photoStepSupported: serverSupportsPhotoChallengeStep(bootstrap),
+            creatorIdentity: parseStudioCreatorIdentity(bootstrap),
           };
         },
         setTimer: (callback, ms) => window.setTimeout(callback, ms),
@@ -225,6 +233,8 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
     enabled && session.access ? session.access.contentReview : emptyContentReviewAccess();
   const creatorImpact =
     enabled && session.access ? session.access.creatorImpact : emptyCreatorImpactAccess();
+  const creatorUpdates =
+    enabled && session.access ? session.access.creatorUpdates : emptyCreatorUpdatesAccess();
   const ai = enabled && session.access ? session.access.ai : EMPTY_STUDIO_AI_ACCESS;
   const guidedSessionOnBehalf =
     enabled && session.access
@@ -232,6 +242,9 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       : EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS;
   const gratitudeStepSupported = enabled && session.gratitudeStepSupported === true;
   const photoStepSupported = enabled && session.photoStepSupported === true;
+  const creatorIdentity = enabled
+    ? session.creatorIdentity
+    : EMPTY_STUDIO_CREATOR_IDENTITY;
 
   const value = useMemo(
     () => ({
@@ -243,10 +256,12 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       dailyQuotes,
       contentReview,
       creatorImpact,
+      creatorUpdates,
       ai,
       guidedSessionOnBehalf,
       gratitudeStepSupported,
       photoStepSupported,
+      creatorIdentity,
       refresh,
     }),
     [
@@ -258,10 +273,12 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       dailyQuotes,
       contentReview,
       creatorImpact,
+      creatorUpdates,
       ai,
       guidedSessionOnBehalf,
       gratitudeStepSupported,
       photoStepSupported,
+      creatorIdentity,
       refresh,
     ],
   );

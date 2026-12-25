@@ -8,6 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import { useStudioLocale } from '@/contexts/StudioIntlContext';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
+import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
 import DailyQuotesPreview from '@/components/studio/daily-quotes/DailyQuotesPreview';
 import DailyQuotesScheduleDialog from '@/components/studio/daily-quotes/DailyQuotesScheduleDialog';
 import {
@@ -143,6 +144,7 @@ export default function DailyQuotesEditor({ quoteId }: Props) {
   const [pendingLanguage, setPendingLanguage] = useState<string | null>(null);
 
   const dirty = !formStatesEqual(form, baseline);
+  useStudioUnsavedFlag('daily-quotes-editor', dirty);
   const status = editorStatus({ isNew, dirty, detail });
   const fieldsDisabled = !canEdit || saving;
   const contentDir = quoteContentDirection(form.language);

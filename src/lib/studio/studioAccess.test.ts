@@ -68,6 +68,13 @@ function granted(
     creatorImpact: {
       enabled: false,
     },
+    creatorUpdates: {
+      enabled: false,
+      canCreate: false,
+      canReview: false,
+      canPublish: false,
+      canPublishAsInigo: false,
+    },
     ai: {
       available: false,
       enabled: false,

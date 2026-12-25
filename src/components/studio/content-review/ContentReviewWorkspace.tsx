@@ -17,6 +17,7 @@ import ContentReviewSafetyStep from '@/components/studio/content-review/ContentR
 import ContentReviewSummaryStep from '@/components/studio/content-review/ContentReviewSummaryStep';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
 import StudioOverflowMenu from '@/components/studio/StudioOverflowMenu';
+import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
 import {
   buildContentReviewPublishBody,
   approveContentReviewSession,
@@ -170,6 +171,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
     practice: dirtyPractice,
     safety: dirtySafety,
   });
+  useStudioUnsavedFlag('content-review-workspace', anyDirty);
   const workspaceState = useMemo<ContentReviewPublicationWorkspaceState>(
     () => ({
       dirtyDetails,

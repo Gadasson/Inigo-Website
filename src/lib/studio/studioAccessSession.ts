@@ -1,7 +1,10 @@
 import {
+  EMPTY_STUDIO_CREATOR_IDENTITY,
   STUDIO_BOOTSTRAP_PATH,
   parsedStudioAccessEqual,
+  studioCreatorIdentitiesEqual,
   type ParsedStudioAccess,
+  type StudioCreatorIdentity,
 } from '@/lib/api/studioBootstrap';
 import { StudioApiError } from '@/lib/api/studioApiClient';
 
@@ -16,6 +19,8 @@ export type StudioAccessSession = {
   gratitudeStepSupported: boolean;
   /** True only after a connected bootstrap lists `photo` in supported step kinds. */
   photoStepSupported: boolean;
+  /** Public name and photo from the same bootstrap response. Empty when signed out. */
+  creatorIdentity: StudioCreatorIdentity;
   message: string | null;
   timedOut: boolean;
   refreshInFlight: boolean;
@@ -48,6 +53,7 @@ export function createStudioAccessSession(): StudioAccessSession {
     access: null,
     gratitudeStepSupported: false,
     photoStepSupported: false,
+    creatorIdentity: { ...EMPTY_STUDIO_CREATOR_IDENTITY },
     message: null,
     timedOut: false,
     refreshInFlight: false,
@@ -63,6 +69,7 @@ export function signOutStudioAccess(state: StudioAccessSession, generation: numb
     access: null,
     gratitudeStepSupported: false,
     photoStepSupported: false,
+    creatorIdentity: { ...EMPTY_STUDIO_CREATOR_IDENTITY },
     message: null,
     timedOut: false,
     refreshInFlight: false,
@@ -83,6 +90,9 @@ export function beginStudioAccessRefresh(
     access: clearForLoad ? null : state.access,
     gratitudeStepSupported: clearForLoad ? false : state.gratitudeStepSupported,
     photoStepSupported: clearForLoad ? false : state.photoStepSupported,
+    creatorIdentity: clearForLoad
+      ? { ...EMPTY_STUDIO_CREATOR_IDENTITY }
+      : state.creatorIdentity,
     message: clearForLoad ? null : state.message,
     timedOut: clearForLoad ? false : state.timedOut,
     refreshInFlight: true,
@@ -105,11 +115,17 @@ export function applyStudioAccessSuccess(
     access: ParsedStudioAccess;
     gratitudeStepSupported?: boolean;
     photoStepSupported?: boolean;
+    creatorIdentity?: StudioCreatorIdentity;
     now?: number;
   },
 ): StudioAccessSession {
   if (!isCurrentStudioAccessResult(state, result)) return state;
   const lastSuccessfulBootstrapAt = result.now ?? Date.now();
+  const creatorIdentity = result.creatorIdentity
+    ? studioCreatorIdentitiesEqual(state.creatorIdentity, result.creatorIdentity)
+      ? state.creatorIdentity
+      : result.creatorIdentity
+    : state.creatorIdentity;
   if (!result.access.enabled) {
     return {
       ...state,
@@ -117,6 +133,7 @@ export function applyStudioAccessSuccess(
       access: null,
       gratitudeStepSupported: false,
       photoStepSupported: false,
+      creatorIdentity: { ...EMPTY_STUDIO_CREATOR_IDENTITY },
       message: STUDIO_ACCESS_DENIED_MESSAGE,
       timedOut: false,
       refreshInFlight: false,
@@ -133,6 +150,7 @@ export function applyStudioAccessSuccess(
     access,
     gratitudeStepSupported: result.gratitudeStepSupported === true,
     photoStepSupported: result.photoStepSupported === true,
+    creatorIdentity,
     message: null,
     timedOut: false,
     refreshInFlight: false,
@@ -172,6 +190,7 @@ export function applyStudioAccessFailure(
       access: null,
       gratitudeStepSupported: false,
       photoStepSupported: false,
+      creatorIdentity: { ...EMPTY_STUDIO_CREATOR_IDENTITY },
       message: result.message || STUDIO_ACCESS_DENIED_MESSAGE,
       timedOut: false,
       refreshInFlight: false,
@@ -186,6 +205,7 @@ export function applyStudioAccessFailure(
       access: null,
       gratitudeStepSupported: false,
       photoStepSupported: false,
+      creatorIdentity: { ...EMPTY_STUDIO_CREATOR_IDENTITY },
       message: result.message,
       timedOut: result.timedOut === true,
       refreshInFlight: false,
@@ -199,6 +219,7 @@ export function applyStudioAccessFailure(
     access: null,
     gratitudeStepSupported: false,
     photoStepSupported: false,
+    creatorIdentity: { ...EMPTY_STUDIO_CREATOR_IDENTITY },
     message: result.message,
     timedOut: false,
     refreshInFlight: false,

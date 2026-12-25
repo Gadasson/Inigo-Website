@@ -9,12 +9,13 @@ import {
   signOutStudioAccess,
   type StudioAccessSession,
 } from '@/lib/studio/studioAccessSession';
-import type { ParsedStudioAccess } from '@/lib/api/studioBootstrap';
+import type { ParsedStudioAccess, StudioCreatorIdentity } from '@/lib/api/studioBootstrap';
 
 export type StudioBootstrapResult = {
   access: ParsedStudioAccess;
   gratitudeStepSupported: boolean;
   photoStepSupported: boolean;
+  creatorIdentity?: StudioCreatorIdentity;
 };
 
 export type StudioBootstrapLifecycleAdapter = {
@@ -130,6 +131,7 @@ export function createStudioBootstrapLifecycle(options: {
             access: bootstrap.access,
             gratitudeStepSupported: bootstrap.gratitudeStepSupported,
             photoStepSupported: bootstrap.photoStepSupported,
+            creatorIdentity: bootstrap.creatorIdentity,
             now: now(),
           }),
         );

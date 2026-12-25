@@ -3,7 +3,7 @@
 import type { ComponentType } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import {
   CHALLENGES_CAPABILITY,
@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/studioBootstrap';
 import {
   CONTENT_REVIEW_HREF,
+  CREATOR_UPDATES_REVIEW_HREF,
   DAILY_DISCOVERY_HREF,
   DAILY_QUOTES_HREF,
   SAFETY_PROFILES_HREF,
@@ -25,6 +26,8 @@ import MyChallenges from './challenges/MyChallenges';
 import MyRecipes from './recipes/MyRecipes';
 import DailyDiscoveryBoard from './daily-discovery/DailyDiscoveryBoard';
 import CreatorImpactDashboard from './impact/CreatorImpactDashboard';
+import MyCreatorUpdates from './updates/MyCreatorUpdates';
+import { CREATOR_UPDATES_NEW_HREF } from '@/lib/studio/studioAreas';
 
 type HomeCardProps = {
   href: string;
@@ -37,7 +40,7 @@ type HomeCardProps = {
 function StudioHomeCard({ href, icon: Icon, title, description, action }: HomeCardProps) {
   return (
     <li>
-      <Link href={href} className="studio-card-link">
+      <Link href={href} className="studio-card-link" prefetch={false}>
         <article className="studio-card studio-card--active">
           <div className="studio-card__icon-wrap" aria-hidden>
             <Icon className="studio-card__icon" />
@@ -135,6 +138,20 @@ function ChallengeIcon({ className }: IconProps) {
   );
 }
 
+function CreatorUpdateIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M5.5 6.5h13A1.5 1.5 0 0 1 20 8v7.2a1.5 1.5 0 0 1-1.5 1.5H10l-3.8 2.6V16.7H5.5A1.5 1.5 0 0 1 4 15.2V8A1.5 1.5 0 0 1 5.5 6.5Z"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+      <path d="M8 10.2h8M8 13.2h5.2" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function RecipeIcon({ className }: IconProps) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -176,8 +193,6 @@ const AREA_ICONS: Partial<Record<StudioCapabilityId, ComponentType<IconProps>>> 
 };
 
 export default function CreatorHome() {
-  const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const t = useTranslations();
   const {
@@ -187,6 +202,7 @@ export default function CreatorHome() {
     dailyQuotes,
     contentReview,
     creatorImpact,
+    creatorUpdates,
     guidedSessionOnBehalf,
   } = useStudioAccess();
   const home = studioHomeView({
@@ -196,6 +212,7 @@ export default function CreatorHome() {
     dailyQuotes,
     contentReview,
     creatorImpact,
+    creatorUpdates,
     guidedSessionOnBehalf,
   });
   const visibleTab: StudioHomeTab = resolveStudioHomeTab(searchParams.get('tab'), {
@@ -205,28 +222,10 @@ export default function CreatorHome() {
     dailyQuotes,
     contentReview,
     creatorImpact,
+    creatorUpdates,
     guidedSessionOnBehalf,
   });
-  const createTabVisible = home.areas.length > 0;
-  const impactTabVisible = home.showCreatorImpact;
-  const sessionsTabVisible = home.showSessionList;
-  const challengesTabVisible = home.showChallengeList;
-  const recipesTabVisible = home.showRecipeList;
-  const contentManagementTabVisible = home.showContentManagement;
-  const contentManagementActive =
-    visibleTab === 'manage' || visibleTab === 'daily-discovery';
   const createIntroActive = visibleTab === 'create' || visibleTab === 'manage';
-
-  const setActiveTab = (tab: StudioHomeTab) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (tab === 'create') {
-      params.delete('tab');
-    } else {
-      params.set('tab', tab);
-    }
-    const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  };
 
   return (
     <main className="studio-workspace">
@@ -243,7 +242,6 @@ export default function CreatorHome() {
             </>
           ) : visibleTab === 'create' ? (
             <>
-              <p className="studio-workspace__greeting">{t('home.greeting')}</p>
               <h1 className="studio-workspace__title">{t('home.createTitle')}</h1>
               <p className="studio-workspace__lede">{t('home.createLede')}</p>
             </>
@@ -272,6 +270,11 @@ export default function CreatorHome() {
               <h1 className="studio-workspace__title">{t('home.impactTitle')}</h1>
               <p className="studio-workspace__lede">{t('home.impactLede')}</p>
             </>
+          ) : visibleTab === 'updates' ? (
+            <>
+              <h1 className="studio-workspace__title">{t('home.updatesTitle')}</h1>
+              <p className="studio-workspace__lede">{t('home.updatesLede')}</p>
+            </>
           ) : (
             <>
               <h1 className="studio-workspace__title">{t('home.sessionsTitle')}</h1>
@@ -280,89 +283,12 @@ export default function CreatorHome() {
           )}
         </header>
 
-        {home.showNeutralEmpty ? null : (
-          <nav className="studio-workspace__tabs" aria-label="Studio sections">
-            {createTabVisible ? (
-              <button
-                type="button"
-                className={`studio-workspace__tab${
-                  visibleTab === 'create' ? ' studio-workspace__tab--active' : ''
-                }`}
-                aria-current={visibleTab === 'create' ? 'page' : undefined}
-                onClick={() => setActiveTab('create')}
-              >
-                {t('home.tabCreate')}
-              </button>
-            ) : null}
-            {impactTabVisible ? (
-              <button
-                type="button"
-                className={`studio-workspace__tab${
-                  visibleTab === 'impact' ? ' studio-workspace__tab--active' : ''
-                }`}
-                aria-current={visibleTab === 'impact' ? 'page' : undefined}
-                onClick={() => setActiveTab('impact')}
-              >
-                {t('home.tabImpact')}
-              </button>
-            ) : null}
-            {sessionsTabVisible ? (
-              <button
-                type="button"
-                className={`studio-workspace__tab${
-                  visibleTab === 'sessions' ? ' studio-workspace__tab--active' : ''
-                }`}
-                aria-current={visibleTab === 'sessions' ? 'page' : undefined}
-                onClick={() => setActiveTab('sessions')}
-              >
-                {t('home.tabSessions')}
-              </button>
-            ) : null}
-            {challengesTabVisible ? (
-              <button
-                type="button"
-                className={`studio-workspace__tab${
-                  visibleTab === 'challenges' ? ' studio-workspace__tab--active' : ''
-                }`}
-                aria-current={visibleTab === 'challenges' ? 'page' : undefined}
-                onClick={() => setActiveTab('challenges')}
-              >
-                {t('home.tabChallenges')}
-              </button>
-            ) : null}
-            {recipesTabVisible ? (
-              <button
-                type="button"
-                className={`studio-workspace__tab${
-                  visibleTab === 'recipes' ? ' studio-workspace__tab--active' : ''
-                }`}
-                aria-current={visibleTab === 'recipes' ? 'page' : undefined}
-                onClick={() => setActiveTab('recipes')}
-              >
-                {t('home.tabRecipes')}
-              </button>
-            ) : null}
-            {contentManagementTabVisible ? (
-              <button
-                type="button"
-                className={`studio-workspace__tab${
-                  contentManagementActive ? ' studio-workspace__tab--active' : ''
-                }`}
-                aria-current={contentManagementActive ? 'page' : undefined}
-                onClick={() => setActiveTab('manage')}
-              >
-                {t('home.tabManage')}
-              </button>
-            ) : null}
-          </nav>
-        )}
-
         {home.showNeutralEmpty ? null : visibleTab === 'create' ? (
           <section className="studio-workspace__create" aria-labelledby="studio-create-heading">
             <h2 id="studio-create-heading" className="visually-hidden">
               Create
             </h2>
-            <ul className="studio-workspace__cards">
+            <ul className="studio-workspace__cards studio-workspace__cards--create">
               {home.areas.map((area) => {
                 const Icon = AREA_ICONS[area.capability];
                 if (!Icon) return null;
@@ -377,6 +303,15 @@ export default function CreatorHome() {
                   />
                 );
               })}
+              {home.showCreatorUpdates ? (
+                <StudioHomeCard
+                  href={CREATOR_UPDATES_NEW_HREF}
+                  icon={CreatorUpdateIcon}
+                  title={t('create.communityUpdateTitle')}
+                  description={t('create.communityUpdateDesc')}
+                  action={t('create.communityUpdateAction')}
+                />
+              ) : null}
             </ul>
           </section>
         ) : visibleTab === 'manage' ? (
@@ -425,6 +360,16 @@ export default function CreatorHome() {
                   action={t('create.dailyQuotesAction')}
                 />
               ) : null}
+              {home.showCreatorUpdatesReview ? (
+                <StudioHomeCard
+                  key="updates-review"
+                  href={CREATOR_UPDATES_REVIEW_HREF}
+                  icon={CreatorUpdateIcon}
+                  title={t('create.communityUpdateReviewTitle')}
+                  description={t('create.communityUpdateReviewDesc')}
+                  action={t('create.communityUpdateReviewAction')}
+                />
+              ) : null}
             </ul>
           </section>
         ) : visibleTab === 'impact' ? (
@@ -435,6 +380,8 @@ export default function CreatorHome() {
           <MyChallenges active embedded />
         ) : visibleTab === 'recipes' ? (
           <MyRecipes active embedded />
+        ) : visibleTab === 'updates' ? (
+          <MyCreatorUpdates active />
         ) : (
           <DailyDiscoveryBoard embedded />
         )}

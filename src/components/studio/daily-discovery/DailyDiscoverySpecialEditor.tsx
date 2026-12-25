@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import { useStudioLocale } from '@/contexts/StudioIntlContext';
+import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
 import {
   activateDailyDiscoverySpecial,
   cancelDailyDiscoverySpecial,
@@ -242,6 +243,7 @@ export default function DailyDiscoverySpecialEditor({
     (placement != null &&
       (placementDate !== (placement.placement_date || '') ||
         label !== (placement.label || '')));
+  useStudioUnsavedFlag('daily-discovery-special-editor', anyDirty);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {

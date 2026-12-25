@@ -19,6 +19,7 @@ import {
   type DailyDiscoveryVersion,
 } from '@/lib/api/studioDailyDiscovery';
 import { useStudioLocale } from '@/contexts/StudioIntlContext';
+import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
 import {
   DAILY_DISCOVERY_LANGUAGES,
   buildSaveDraftBody,
@@ -218,6 +219,7 @@ export default function DailyDiscoveryDayEditor({ month, day, initialLanguage = 
 
   const activePane = panes[activeLanguage];
   const anyDirty = DAILY_DISCOVERY_LANGUAGES.some((language) => isPaneDirty(panes[language]));
+  useStudioUnsavedFlag('daily-discovery-day-editor', anyDirty);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {

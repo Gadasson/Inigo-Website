@@ -32,7 +32,9 @@ describe('studio home creator and management tabs', () => {
     assert.equal(resolveStudioHomeTab('manage', parsed), 'create');
     assert.equal(resolveStudioHomeTab('sessions', parsed), 'sessions');
     assert.equal(resolveStudioHomeTab('impact', parsed), 'create');
+    assert.equal(resolveStudioHomeTab('updates', parsed), 'create');
     assert.equal(home.showCreatorImpact, false);
+    assert.equal(home.showCreatorUpdates, false);
     assert.equal(studioHomeHref('manage'), '/studio?tab=manage');
     assert.equal(CONTENT_MANAGEMENT_HREF, '/studio?tab=manage');
   });
@@ -268,6 +270,7 @@ describe('studio home creator and management tabs', () => {
     assert.equal(he.home.tabSessions, 'הסשנים שלי');
     assert.equal(he.home.tabChallenges, 'האתגרים שלי');
     assert.equal(he.home.tabRecipes, 'המתכונים שלי');
+    assert.equal(he.home.tabUpdates, 'העדכונים שלי');
     assert.equal(he.home.tabManage, 'ניהול תוכן');
     assert.equal(he.home.manageTitle, 'ניהול התוכן של איניגו');
     assert.equal(he.home.manageLede, 'מרחב לבדיקה, עריכה ופרסום של התכנים באיניגו.');
@@ -278,6 +281,7 @@ describe('studio home creator and management tabs', () => {
     assert.equal(en.home.tabSessions, 'My Sessions');
     assert.equal(en.home.tabChallenges, 'My Challenges');
     assert.equal(en.home.tabRecipes, 'My Recipes');
+    assert.equal(en.home.tabUpdates, 'My Updates');
     assert.equal(en.home.tabManage, 'Content Management');
     assert.equal(en.home.manageTitle, 'Inigo content management');
     assert.equal(he.create.contentReviewTitle, 'ניהול תרגולים');
@@ -290,13 +294,28 @@ describe('studio home creator and management tabs', () => {
       'utf8',
     );
     assert.equal(homeSource.includes('tabDailyDiscovery'), false);
+    assert.equal(homeSource.includes('studio-workspace__tabs'), false);
     assert.match(homeSource, /t\('home.tabManage'\)/);
-    assert.match(homeSource, /t\('home.tabImpact'\)/);
+    assert.match(homeSource, /t\('home.createTitle'\)/);
+    assert.match(homeSource, /t\('home.createLede'\)/);
+    assert.match(homeSource, /studio-workspace__cards--create/);
     assert.match(homeSource, /visibleTab === 'impact'/);
+    assert.match(homeSource, /visibleTab === 'updates'/);
+    assert.match(homeSource, /MyCreatorUpdates active/);
     assert.match(homeSource, /CreatorImpactDashboard active/);
     assert.match(homeSource, /studio-workspace__cards--manage/);
     assert.match(homeSource, /visibleTab === 'manage'/);
     assert.match(homeSource, /DailyDiscoveryBoard embedded/);
+    assert.equal(he.home.createTitle, 'מה ניצור היום?');
+    assert.equal(
+      he.home.createLede,
+      'שתפו את הידע והדרך שלכם עם קהילת איניגו.',
+    );
+    assert.equal(en.home.createTitle, 'What will we create today?');
+    assert.equal(
+      en.home.createLede,
+      'Share your knowledge and your practice with the Inigo community.',
+    );
     const createSection = homeSource.slice(
       homeSource.indexOf('studio-create-heading'),
       homeSource.indexOf('studio-manage-heading'),
@@ -310,18 +329,22 @@ describe('studio home creator and management tabs', () => {
     const safetyAt = manageSection.indexOf('SAFETY_PROFILES_HREF');
     const discoveryAt = manageSection.indexOf('DAILY_DISCOVERY_HREF');
     const quotesAt = manageSection.indexOf('DAILY_QUOTES_HREF');
-    assert.ok(reviewAt > 0 && reviewAt < safetyAt && safetyAt < discoveryAt && discoveryAt < quotesAt);
+    const updatesReviewAt = manageSection.indexOf('CREATOR_UPDATES_REVIEW_HREF');
+    assert.ok(
+      reviewAt > 0 &&
+        reviewAt < safetyAt &&
+        safetyAt < discoveryAt &&
+        discoveryAt < quotesAt &&
+        quotesAt < updatesReviewAt,
+    );
 
     const returnFiles = [
       'src/components/studio/content-review/ContentReviewQueue.tsx',
       'src/components/studio/content-review/ContentReviewCapabilityGate.tsx',
-      'src/components/studio/content-review/ContentReviewShell.tsx',
       'src/components/studio/content-review/SafetyProfilesLibrary.tsx',
       'src/components/studio/content-review/SafetyLibraryCapabilityGate.tsx',
       'src/components/studio/daily-discovery/DailyDiscoveryCapabilityGate.tsx',
-      'src/components/studio/daily-discovery/DailyDiscoveryShell.tsx',
       'src/components/studio/daily-quotes/DailyQuotesCapabilityGate.tsx',
-      'src/components/studio/daily-quotes/DailyQuotesShell.tsx',
     ];
     for (const file of returnFiles) {
       const source = readFileSync(join(process.cwd(), file), 'utf8');

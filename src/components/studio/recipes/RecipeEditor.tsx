@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioLocale } from '@/contexts/StudioIntlContext';
+import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
 import { RECIPES_CAPABILITY } from '@/lib/api/studioBootstrap';
 import {
   archiveStudioRecipe,
@@ -173,6 +174,7 @@ export default function RecipeEditor(props: Props) {
   const detailsDirty = recipeDetailsDirty(form, baseline);
   const linesDirty = recipeLinesDirty(form, baseline);
   const coverPending = coverFile != null;
+  useStudioUnsavedFlag('recipe-editor', detailsDirty || linesDirty || coverPending);
   const submitIssue = recipeSubmissionIssue(form, { mealTypes: options?.meal_types });
   const submitAllowed = canSubmitRecipe({
     status,

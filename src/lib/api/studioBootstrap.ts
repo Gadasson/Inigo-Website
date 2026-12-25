@@ -73,6 +73,19 @@ export type CreatorImpactStudioAccess = {
   enabled: boolean;
 };
 
+/**
+ * Creator Updates Studio access from `studio_access.creator_updates`.
+ * Creator UI opens only when `enabled` and `can_create` are both boolean true.
+ * Official Inigo publishing requires `can_publish_as_inigo === true`.
+ */
+export type CreatorUpdatesStudioAccess = {
+  enabled: boolean;
+  canCreate: boolean;
+  canReview: boolean;
+  canPublish: boolean;
+  canPublishAsInigo: boolean;
+};
+
 export type StudioAccessContract = 'capabilities' | 'legacy' | 'invalid';
 
 /**
@@ -90,6 +103,7 @@ export type ParsedStudioAccess = {
   dailyQuotes: DailyQuotesStudioAccess;
   contentReview: ContentReviewStudioAccess;
   creatorImpact: CreatorImpactStudioAccess;
+  creatorUpdates: CreatorUpdatesStudioAccess;
   ai: StudioAiAccess;
   guidedSessionOnBehalf: GuidedSessionOnBehalfAccess;
 };
@@ -104,6 +118,7 @@ export type StudioAccessInfo = {
   daily_quotes?: unknown;
   content_review?: unknown;
   creator_impact?: unknown;
+  creator_updates?: unknown;
   ai?: unknown;
   guided_sessions?: unknown;
 };
@@ -114,7 +129,22 @@ export type StudioAccessInfo = {
  */
 export type StudioBootstrapResponse = {
   studio_access?: StudioAccessInfo;
+  user?: unknown;
 } & Record<string, unknown>;
+
+/**
+ * Public creator identity from the existing `/api/me/bootstrap/` user summary.
+ * Email is never used as a display name.
+ */
+export type StudioCreatorIdentity = {
+  publicDisplayName: string;
+  profileImageUrl: string | null;
+};
+
+export const EMPTY_STUDIO_CREATOR_IDENTITY: StudioCreatorIdentity = {
+  publicDisplayName: '',
+  profileImageUrl: null,
+};
 
 const EMPTY_CAPABILITIES: StudioCapabilities = {
   guided_sessions: false,
@@ -149,6 +179,14 @@ export const EMPTY_CREATOR_IMPACT_ACCESS: CreatorImpactStudioAccess = {
   enabled: false,
 };
 
+export const EMPTY_CREATOR_UPDATES_ACCESS: CreatorUpdatesStudioAccess = {
+  enabled: false,
+  canCreate: false,
+  canReview: false,
+  canPublish: false,
+  canPublishAsInigo: false,
+};
+
 export function emptyStudioCapabilities(): StudioCapabilities {
   return { ...EMPTY_CAPABILITIES };
 }
@@ -167,6 +205,10 @@ export function emptyContentReviewAccess(): ContentReviewStudioAccess {
 
 export function emptyCreatorImpactAccess(): CreatorImpactStudioAccess {
   return { ...EMPTY_CREATOR_IMPACT_ACCESS };
+}
+
+export function emptyCreatorUpdatesAccess(): CreatorUpdatesStudioAccess {
+  return { ...EMPTY_CREATOR_UPDATES_ACCESS };
 }
 
 function sameStringList(left: readonly string[], right: readonly string[]): boolean {
@@ -228,6 +270,11 @@ export function parsedStudioAccessEqual(
       right.contentReview.can_approve_safety_profiles &&
     left.contentReview.can_edit_safety_drafts === right.contentReview.can_edit_safety_drafts &&
     left.creatorImpact.enabled === right.creatorImpact.enabled &&
+    left.creatorUpdates.enabled === right.creatorUpdates.enabled &&
+    left.creatorUpdates.canCreate === right.creatorUpdates.canCreate &&
+    left.creatorUpdates.canReview === right.creatorUpdates.canReview &&
+    left.creatorUpdates.canPublish === right.creatorUpdates.canPublish &&
+    left.creatorUpdates.canPublishAsInigo === right.creatorUpdates.canPublishAsInigo &&
     studioAiAccessFieldsEqual(left.ai, right.ai) &&
     left.guidedSessionOnBehalf.canCreate === right.guidedSessionOnBehalf.canCreate &&
     left.guidedSessionOnBehalf.canCreateSelf === right.guidedSessionOnBehalf.canCreateSelf &&
@@ -299,6 +346,17 @@ function creatorImpactFrom(value: unknown): CreatorImpactStudioAccess {
   return { enabled: value.enabled === true };
 }
 
+function creatorUpdatesFrom(value: unknown): CreatorUpdatesStudioAccess {
+  if (!isRecord(value)) return emptyCreatorUpdatesAccess();
+  return {
+    enabled: value.enabled === true,
+    canCreate: value.can_create === true,
+    canReview: value.can_review === true,
+    canPublish: value.can_publish === true,
+    canPublishAsInigo: value.can_publish_as_inigo === true,
+  };
+}
+
 function hasAnyContentReviewPerm(access: ContentReviewStudioAccess): boolean {
   return (
     access.can_review ||
@@ -319,6 +377,7 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
     dailyQuotes: emptyDailyQuotesAccess(),
     contentReview: emptyContentReviewAccess(),
     creatorImpact: emptyCreatorImpactAccess(),
+    creatorUpdates: emptyCreatorUpdatesAccess(),
     ai: EMPTY_STUDIO_AI_ACCESS,
     guidedSessionOnBehalf: { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
   };
@@ -367,6 +426,12 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
  * - Only boolean true opens the tab when Studio `enabled` is true.
  * - Missing, false, or unknown values keep the tab closed.
  * - Guided sessions, staff perms, and on-behalf access never grant Impact.
+ *
+ * Creator Updates:
+ * - Read from `studio_access.creator_updates`.
+ * - Creator UI opens only when `enabled` and `can_create` are boolean true.
+ * - Missing, false, or unknown values keep the feature closed.
+ * - Staff status, review perms, and other content capabilities never grant it.
  */
 export function parseStudioAccess(
   bootstrap: StudioBootstrapResponse | null | undefined,
@@ -379,6 +444,7 @@ export function parseStudioAccess(
   const dailyQuotes = dailyQuotesFrom(access.daily_quotes);
   const contentReview = contentReviewFrom(access.content_review);
   const creatorImpact = creatorImpactFrom(access.creator_impact);
+  const creatorUpdates = creatorUpdatesFrom(access.creator_updates);
   const ai = Object.prototype.hasOwnProperty.call(access, 'ai')
     ? parseStudioAiAccess(access.ai)
     : EMPTY_STUDIO_AI_ACCESS;
@@ -402,6 +468,7 @@ export function parseStudioAccess(
       dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
       contentReview: enabled ? contentReview : emptyContentReviewAccess(),
       creatorImpact: enabled ? creatorImpact : emptyCreatorImpactAccess(),
+      creatorUpdates: enabled ? creatorUpdates : emptyCreatorUpdatesAccess(),
       ai: enabled ? ai : EMPTY_STUDIO_AI_ACCESS,
       guidedSessionOnBehalf: enabled
         ? guidedSessionOnBehalf
@@ -420,6 +487,7 @@ export function parseStudioAccess(
     dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
     contentReview: enabled ? contentReview : emptyContentReviewAccess(),
     creatorImpact: enabled ? creatorImpact : emptyCreatorImpactAccess(),
+    creatorUpdates: enabled ? creatorUpdates : emptyCreatorUpdatesAccess(),
     ai: enabled ? ai : EMPTY_STUDIO_AI_ACCESS,
     guidedSessionOnBehalf: enabled
       ? guidedSessionOnBehalf
@@ -526,6 +594,86 @@ export function hasCreatorImpactStudioAccess(
 ): boolean {
   if (!access?.enabled) return false;
   return access.creatorImpact.enabled === true;
+}
+
+/**
+ * Creator Updates creator UI: Studio enabled, `creator_updates.enabled === true`,
+ * and `creator_updates.can_create === true`. Review/publish perms and other
+ * content capabilities never grant this surface.
+ */
+export function hasCreatorUpdatesStudioAccess(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'creatorUpdates'> | null | undefined,
+): boolean {
+  if (!access?.enabled || !access.creatorUpdates) return false;
+  return access.creatorUpdates.enabled === true && access.creatorUpdates.canCreate === true;
+}
+
+/**
+ * Creator Updates editorial review: Studio enabled,
+ * `creator_updates.enabled === true`, and review or publish.
+ * `can_create` is not required.
+ */
+export function hasCreatorUpdatesReviewStudioAccess(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'creatorUpdates'> | null | undefined,
+): boolean {
+  if (!access?.enabled || !access.creatorUpdates) return false;
+  if (access.creatorUpdates.enabled !== true) return false;
+  return access.creatorUpdates.canReview === true || access.creatorUpdates.canPublish === true;
+}
+
+/** Official Inigo publishing is available only from an explicit true flag. */
+export function canPublishCreatorUpdatesAsInigo(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'creatorUpdates'> | null | undefined,
+): boolean {
+  if (!hasCreatorUpdatesStudioAccess(access)) return false;
+  return access?.creatorUpdates.canPublishAsInigo === true;
+}
+
+function looksLikeEmail(value: string): boolean {
+  return value.includes('@');
+}
+
+function usefulPublicDisplayName(value: unknown, email?: string | null): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed || looksLikeEmail(trimmed)) return '';
+  if (email && trimmed.toLowerCase() === email.trim().toLowerCase()) return '';
+  return trimmed;
+}
+
+function httpsProfileImageUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.startsWith('https://') ? trimmed : null;
+}
+
+/** Read public name and photo from the bootstrap user summary already fetched for Studio. */
+export function parseStudioCreatorIdentity(
+  bootstrap: StudioBootstrapResponse | null | undefined,
+): StudioCreatorIdentity {
+  const user = isRecord(bootstrap?.user) ? bootstrap.user : null;
+  if (!user) return { ...EMPTY_STUDIO_CREATOR_IDENTITY };
+  const email = typeof user.email === 'string' ? user.email : null;
+  const combined = [user.first_name, user.last_name]
+    .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+    .map((part) => part.trim())
+    .join(' ');
+  return {
+    publicDisplayName:
+      usefulPublicDisplayName(user.public_display_name, email) ||
+      usefulPublicDisplayName(combined, email),
+    profileImageUrl: httpsProfileImageUrl(user.profile_image),
+  };
+}
+
+export function studioCreatorIdentitiesEqual(
+  left: StudioCreatorIdentity | null | undefined,
+  right: StudioCreatorIdentity | null | undefined,
+): boolean {
+  return (
+    (left?.publicDisplayName ?? '') === (right?.publicDisplayName ?? '') &&
+    (left?.profileImageUrl ?? null) === (right?.profileImageUrl ?? null)
+  );
 }
 
 export async function fetchStudioBootstrap(

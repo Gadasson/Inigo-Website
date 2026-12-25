@@ -18,6 +18,7 @@ import { StudioApiError } from '@/lib/api/studioApiClient';
 import { generateSessionId } from '@/lib/studio/generateSessionId';
 import { isValidEstimatedDurationMmSs, mmSsToDurationString } from '@/lib/studio/formatDuration';
 import { parseStudioApiError, getStudioApiFieldErrors } from '@/lib/studio/parseStudioApiError';
+import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
 import {
   applyAuthoringTaxonomyToForm,
   createDefaultGuidedSessionForm,
@@ -177,16 +178,18 @@ export default function CreateGuidedSessionForm() {
     writePersistedCreateDraft(user.uid, { selection, form: form as unknown as Record<string, unknown> });
   }, [form, selection, user]);
 
+  const createDirty = !createdSession && formHasUnsavedWork(form, selection);
+  useStudioUnsavedFlag('guided-session-create', createDirty);
+
   useEffect(() => {
-    const dirty = formHasUnsavedWork(form, selection);
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirty || createdSession) return;
+      if (!createDirty) return;
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [createdSession, form, selection]);
+  }, [createDirty]);
 
   useEffect(() => {
     if (!onBehalfEnabled && selection.kind !== 'self') {
