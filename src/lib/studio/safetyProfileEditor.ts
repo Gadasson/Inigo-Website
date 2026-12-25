@@ -162,24 +162,14 @@ export function assignmentTitle(
   assignment: {
     approved_title_he: string | null;
     approved_title_en: string | null;
-    profile_code: string | null;
+    profile_code?: string | null;
   },
   locale: 'he' | 'en',
 ): string {
   if (locale === 'he') {
-    return (
-      assignment.approved_title_he?.trim() ||
-      assignment.approved_title_en?.trim() ||
-      assignment.profile_code ||
-      ''
-    );
+    return assignment.approved_title_he?.trim() || assignment.approved_title_en?.trim() || '';
   }
-  return (
-    assignment.approved_title_en?.trim() ||
-    assignment.approved_title_he?.trim() ||
-    assignment.profile_code ||
-    ''
-  );
+  return assignment.approved_title_en?.trim() || assignment.approved_title_he?.trim() || '';
 }
 
 export function reorderProfileIds(ids: number[], fromIndex: number, toIndex: number): number[] {

@@ -32,10 +32,17 @@ import {
   reorderProfileIds,
 } from '@/lib/studio/safetyProfileEditor';
 import {
+  assignmentHasHumanReadableTitle,
+  assignmentsNeedAuthoritativeRefresh,
+  mergeAssignmentTitles,
+  safetyAssignmentApproval,
+  safetyStepUxState,
+  selectedAssignmentsApproval,
+} from '@/lib/studio/contentReviewSafetyUx';
+import {
   canApproveSafetyProfiles,
   canConfirmSafetyReview,
   canEditSafetyDrafts,
-  safetyStateLabelKey,
 } from '@/lib/studio/contentReviewEditor';
 import {
   isSafetyStepDirty,
@@ -97,12 +104,17 @@ export default function ContentReviewSafetyStep({
   const [reviewedAt, setReviewedAt] = useState(initialReviewedAt);
   const [catalogRevision, setCatalogRevision] = useState(initialCatalogRevision);
   const [previewById, setPreviewById] = useState<Record<number, SafetyProfileDetail>>({});
+  const [guidanceOpenIds, setGuidanceOpenIds] = useState<number[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorMode, setEditorMode] = useState<EditorMode>('create');
   const [editorProfileId, setEditorProfileId] = useState<number | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [resolving, setResolving] = useState(() =>
+    assignmentsNeedAuthoritativeRefresh(initialAssignments, locale),
+  );
+  const [resolveFailed, setResolveFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -128,8 +140,8 @@ export default function ContentReviewSafetyStep({
   }, [stepDirty, registerDirty]);
 
   useEffect(() => {
-    registerBusy?.(busy);
-  }, [busy, registerBusy]);
+    registerBusy?.(busy || resolving);
+  }, [busy, resolving, registerBusy]);
 
   useEffect(() => {
     registerConflict?.(conflict);
@@ -161,7 +173,7 @@ export default function ContentReviewSafetyStep({
           profile_id: id,
           profile_code: null,
           sort_order: index,
-          has_public_approved_version: true,
+          has_public_approved_version: null,
           approved_title_en: null,
           approved_title_he: null,
         }
@@ -169,15 +181,48 @@ export default function ContentReviewSafetyStep({
     });
   }, [selectedIds, assignments]);
 
-  const nextAction = useMemo(() => {
-    if (!pendingOnly) return t('safety.nextOfflineBlocked');
-    if (selectedIds.length === 0) return t('safety.nextSelectProfiles');
-    if (dirty) return t('safety.nextSaveAssignments');
-    if (safetyState !== 'reviewed' && safetyState !== 'confirmed') {
-      return t('safety.nextConfirm');
-    }
-    return t('safety.nextComplete');
-  }, [pendingOnly, selectedIds.length, dirty, safetyState, t]);
+  const approval = selectedAssignmentsApproval(selectedAssignments);
+  const uxState = safetyStepUxState({
+    pendingOnly,
+    resolving,
+    resolveFailed,
+    selectedCount: selectedIds.length,
+    dirty,
+    safetyState,
+    approval,
+  });
+
+  const fillMissingTitles = useCallback(
+    async (nextAssignments: ContentReviewSafetyAssignment[], token: string) => {
+      const missing = nextAssignments.filter(
+        (assignment) => !assignmentHasHumanReadableTitle(assignment, locale),
+      );
+      if (missing.length === 0) return nextAssignments;
+      const details = await Promise.all(
+        missing.map((assignment) =>
+          fetchSafetyProfile(assignment.profile_id, token).catch(() => null),
+        ),
+      );
+      const titlesById = new Map<number, { title_en: string | null; title_he: string | null }>();
+      for (const detail of details) {
+        if (!detail) continue;
+        titlesById.set(detail.id, {
+          title_en:
+            detail.current_approved_content?.title_en ??
+            detail.current_approved_version?.title_en ??
+            null,
+          title_he:
+            detail.current_approved_content?.title_he ??
+            detail.current_approved_version?.title_he ??
+            null,
+        });
+      }
+      return nextAssignments.map((assignment) =>
+        mergeAssignmentTitles(assignment, titlesById.get(assignment.profile_id)),
+      );
+    },
+    [locale],
+  );
 
   const applyServerSafety = useCallback(
     (payload: SessionSafetyResponse, options?: { preserveLocalSelection?: boolean }) => {
@@ -186,6 +231,7 @@ export default function ContentReviewSafetyStep({
       setSafetyState(payload.safety_review_state);
       setReviewedAt(payload.safety_reviewed_at);
       setCatalogRevision(payload.catalog_revision);
+      setResolveFailed(false);
 
       if (options?.preserveLocalSelection && dirtyRef.current) {
         const merged = mergeAttachedProfileIds(selectedIds, baselineIds, serverIds);
@@ -216,15 +262,58 @@ export default function ContentReviewSafetyStep({
     [applyServerSafety],
   );
 
+  const hydrateFromAuthoritativeSafety = useCallback(async () => {
+    const needsResolution = assignmentsNeedAuthoritativeRefresh(
+      dirtyRef.current ? assignments : initialAssignments,
+      locale,
+    );
+    if (needsResolution) setResolving(true);
+    setResolveFailed(false);
+    try {
+      const token = await getIdToken();
+      if (!token) throw new Error('Authentication required.');
+      const payload = await fetchSessionSafety(sessionId, token);
+      const hydratedAssignments = await fillMissingTitles(payload.assignments, token);
+      applyServerSafety(
+        { ...payload, assignments: hydratedAssignments },
+        { preserveLocalSelection: dirtyRef.current },
+      );
+    } catch (err) {
+      if (needsResolution) {
+        setResolveFailed(true);
+        setError(parseContentReviewApiFailure(err).detail);
+      }
+    } finally {
+      setResolving(false);
+    }
+  }, [
+    applyServerSafety,
+    assignments,
+    fillMissingTitles,
+    getIdToken,
+    initialAssignments,
+    locale,
+    sessionId,
+  ]);
+
+  useEffect(() => {
+    void hydrateFromAuthoritativeSafety();
+    // Resolve incomplete session-detail safety payloads once per session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
   async function reloadSafety() {
     setBusy(true);
     setError(null);
     setConflict(false);
     try {
       const token = await getIdToken();
+      if (!token) throw new Error('Authentication required.');
       const payload = await fetchSessionSafety(sessionId, token);
-      applyServerSafety(payload);
+      const hydratedAssignments = await fillMissingTitles(payload.assignments, token);
+      applyServerSafety({ ...payload, assignments: hydratedAssignments });
     } catch (err) {
+      setResolveFailed(true);
       setError(parseContentReviewApiFailure(err).detail);
     } finally {
       setBusy(false);
@@ -238,6 +327,7 @@ export default function ContentReviewSafetyStep({
     setConflict(false);
     try {
       const token = await getIdToken();
+      if (!token) throw new Error('Authentication required.');
       const payload = await putSessionSafetyAssignments(
         sessionId,
         {
@@ -246,7 +336,8 @@ export default function ContentReviewSafetyStep({
         },
         token,
       );
-      applyServerSafety(payload);
+      const hydratedAssignments = await fillMissingTitles(payload.assignments, token);
+      applyServerSafety({ ...payload, assignments: hydratedAssignments });
     } catch (err) {
       const failure = parseContentReviewApiFailure(err);
       if (failure.status === 409) setConflict(true);
@@ -257,20 +348,21 @@ export default function ContentReviewSafetyStep({
   }
 
   async function confirmSafety() {
-    if (!canConfirm || !pendingOnly) return;
+    if (!canConfirm || !pendingOnly || dirty) return;
+    if (approval !== 'approved') return;
     setBusy(true);
     setError(null);
     setConflict(false);
     try {
       const token = await getIdToken();
+      if (!token) throw new Error('Authentication required.');
       const payload = await confirmSessionSafety(
         sessionId,
-        dirty
-          ? { profile_ids: selectedIds, expected_catalog_revision: catalogRevision }
-          : { expected_catalog_revision: catalogRevision },
+        { expected_catalog_revision: catalogRevision },
         token,
       );
-      applyServerSafety(payload);
+      const hydratedAssignments = await fillMissingTitles(payload.assignments, token);
+      applyServerSafety({ ...payload, assignments: hydratedAssignments });
       setConfirmOpen(false);
     } catch (err) {
       const failure = parseContentReviewApiFailure(err);
@@ -294,6 +386,40 @@ export default function ContentReviewSafetyStep({
     }
   }
 
+  async function toggleGuidance(profileId: number) {
+    if (guidanceOpenIds.includes(profileId)) {
+      setGuidanceOpenIds((ids) => ids.filter((id) => id !== profileId));
+      return;
+    }
+    if (!previewById[profileId]) {
+      try {
+        const token = await getIdToken();
+        const detail = await fetchSafetyProfile(profileId, token);
+        setPreviewById((current) => ({ ...current, [profileId]: detail }));
+        setAssignments((current) =>
+          current.map((assignment) =>
+            assignment.profile_id === profileId
+              ? mergeAssignmentTitles(assignment, {
+                  title_en:
+                    detail.current_approved_content?.title_en ??
+                    detail.current_approved_version?.title_en ??
+                    null,
+                  title_he:
+                    detail.current_approved_content?.title_he ??
+                    detail.current_approved_version?.title_he ??
+                    null,
+                })
+              : assignment,
+          ),
+        );
+      } catch (err) {
+        setError(parseContentReviewApiFailure(err).detail);
+        return;
+      }
+    }
+    setGuidanceOpenIds((ids) => (ids.includes(profileId) ? ids : [...ids, profileId]));
+  }
+
   function openCreate() {
     setEditorMode('create');
     setEditorProfileId(null);
@@ -306,29 +432,46 @@ export default function ContentReviewSafetyStep({
     setEditorOpen(true);
   }
 
+  const reviewedDate = formatDate(reviewedAt ?? undefined, locale);
+  const showSave = canAssign && pendingOnly && dirty;
+  const showConfirm =
+    canConfirm && pendingOnly && uxState === 'awaiting_confirmation' && approval === 'approved';
+  const showChoose = canAssign && pendingOnly && uxState === 'no_assignment';
+  const showAdd = canAssign && pendingOnly && selectedIds.length > 0;
+  const showDiscard = dirty;
+  const showRecovery = uxState === 'unknown_approval' || resolveFailed;
+
   return (
     <div className="studio-cr-step">
       <h2 className="studio-cr-step__title">{t('steps.safety')}</h2>
       <p className="studio-cr-step__lede">{t('safetyLedeInteractive')}</p>
 
-      <dl className="studio-cr-meta">
-        <div className="studio-cr-meta__row">
-          <dt>{t('fields.safetyState')}</dt>
-          <dd>{t(safetyStateLabelKey(safetyState))}</dd>
+      {uxState === 'complete' ? (
+        <div className="studio-cr-safety-success" role="status">
+          <p className="studio-cr-safety-success__title">{t('safety.reviewComplete')}</p>
+          {reviewedDate ? (
+            <p className="studio-cr-safety-success__date">
+              {t('safety.confirmedOn', { date: reviewedDate })}
+            </p>
+          ) : null}
         </div>
-        <div className="studio-cr-meta__row">
-          <dt>{t('fields.safetyReviewedAt')}</dt>
-          <dd>{formatDate(reviewedAt ?? undefined, locale) || t('noneListed')}</dd>
-        </div>
-        <div className="studio-cr-meta__row">
-          <dt>{t('fields.activeAssignments')}</dt>
-          <dd>{selectedIds.length}</dd>
-        </div>
-      </dl>
-
-      <p className="studio-cr-next-action" role="status">
-        {nextAction}
-      </p>
+      ) : (
+        <p className="studio-cr-next-action" role="status">
+          {uxState === 'lifecycle_blocked'
+            ? t('safety.nextOfflineBlocked')
+            : uxState === 'loading'
+              ? t('safety.resolvingApproval')
+              : uxState === 'unknown_approval'
+                ? t('safety.unknownApproval')
+                : uxState === 'no_assignment'
+                  ? t('safety.chooseGuidance')
+                  : uxState === 'unsaved_changes'
+                    ? t('safety.saveChanges')
+                    : uxState === 'invalid_assignment'
+                      ? t('safety.invalidAssignment')
+                      : t('safety.confirmReview')}
+        </p>
+      )}
 
       {!pendingOnly ? (
         <p className="studio-form__error" role="alert">
@@ -351,16 +494,30 @@ export default function ContentReviewSafetyStep({
         </div>
       ) : null}
 
+      {showRecovery && !conflict ? (
+        <div className="studio-cr-conflict" role="status">
+          <p>{t('safety.unknownApprovalBody')}</p>
+          <button
+            type="button"
+            className="studio-form__submit"
+            disabled={busy || resolving}
+            onClick={() => void reloadSafety()}
+          >
+            {t('safety.reloadServer')}
+          </button>
+        </div>
+      ) : null}
+
       <div className="studio-cr-block">
         <div className="studio-cr-block__head">
           <h3 className="studio-cr-block__title">{t('fields.safetyProfiles')}</h3>
-          {canAssign && pendingOnly ? (
+          {showChoose || showAdd ? (
             <button
               type="button"
               className="studio-confirm-dialog__btn--secondary"
               onClick={() => setPickerOpen(true)}
             >
-              {t('safety.openPicker')}
+              {selectedIds.length === 0 ? t('safety.chooseGuidance') : t('safety.addGuidance')}
             </button>
           ) : null}
         </div>
@@ -372,57 +529,84 @@ export default function ContentReviewSafetyStep({
             {selectedAssignments.map((assignment, index) => {
               const preview = previewById[assignment.profile_id];
               const approved = preview?.current_approved_content;
+              const title =
+                assignmentTitle(assignment, locale) || t('unnamedProfile');
+              const approvalState = safetyAssignmentApproval(
+                assignment.has_public_approved_version,
+              );
+              const guidanceOpen = guidanceOpenIds.includes(assignment.profile_id);
               return (
                 <li key={assignment.profile_id} className="studio-cr-assignment">
                   <div className="studio-cr-assignment__head">
-                    <p className="studio-cr-assignment__name">
-                      {assignmentTitle(assignment, locale) || t('unnamedProfile')}
-                    </p>
+                    <div className="studio-cr-assignment__copy">
+                      <p className="studio-cr-assignment__name">{title}</p>
+                      <p className="studio-cr-assignment__status">
+                        {approvalState === 'approved'
+                          ? t('safety.assignmentApproved')
+                          : approvalState === 'unapproved'
+                            ? t('safety.assignmentUnapproved')
+                            : t('safety.assignmentUnknown')}
+                      </p>
+                    </div>
                     <div className="studio-cr-assignment__actions">
-                      {canAssign && pendingOnly ? (
+                      {selectedIds.length > 1 && canAssign && pendingOnly ? (
                         <>
                           <button
                             type="button"
-                            className="studio-confirm-dialog__btn--secondary"
+                            className="studio-cr-assignment__reorder"
                             disabled={index === 0}
+                            aria-label={t('safety.moveUp')}
                             onClick={() =>
                               setSelectedIds((ids) => reorderProfileIds(ids, index, index - 1))
                             }
                           >
-                            {t('safety.moveUp')}
+                            ↑
                           </button>
                           <button
                             type="button"
-                            className="studio-confirm-dialog__btn--secondary"
+                            className="studio-cr-assignment__reorder"
                             disabled={index === selectedIds.length - 1}
+                            aria-label={t('safety.moveDown')}
                             onClick={() =>
                               setSelectedIds((ids) => reorderProfileIds(ids, index, index + 1))
                             }
                           >
-                            {t('safety.moveDown')}
-                          </button>
-                          <button
-                            type="button"
-                            className="studio-confirm-dialog__btn--secondary"
-                            onClick={() =>
-                              setSelectedIds((ids) => ids.filter((id) => id !== assignment.profile_id))
-                            }
-                          >
-                            {t('safety.remove')}
+                            ↓
                           </button>
                         </>
                       ) : null}
+                      <button
+                        type="button"
+                        className="studio-confirm-dialog__btn--secondary"
+                        onClick={() => void toggleGuidance(assignment.profile_id)}
+                      >
+                        {guidanceOpen ? t('safety.hideGuidance') : t('safety.viewGuidance')}
+                      </button>
+                      {canAssign && pendingOnly ? (
+                        <button
+                          type="button"
+                          className="studio-confirm-dialog__btn--secondary"
+                          onClick={() =>
+                            setSelectedIds((ids) => ids.filter((id) => id !== assignment.profile_id))
+                          }
+                        >
+                          {t('safety.remove')}
+                        </button>
+                      ) : null}
                     </div>
                   </div>
-                  {!assignment.has_public_approved_version ? (
+                  {approvalState === 'unapproved' ? (
                     <p className="studio-form__error">{t('safety.unapprovedCannotAssign')}</p>
                   ) : null}
-                  {approved ? (
+                  {guidanceOpen && approved ? (
                     <SafetyGuidanceSections
                       content={approved}
                       lang={locale}
                       headingIdPrefix={`cr-safety-${assignment.profile_id}`}
                     />
+                  ) : null}
+                  {guidanceOpen && preview && !approved ? (
+                    <p className="studio-cr-assignment__status">{t('safety.noApproved')}</p>
                   ) : null}
                 </li>
               );
@@ -431,39 +615,43 @@ export default function ContentReviewSafetyStep({
         )}
       </div>
 
-      <div className="studio-cr-dialog__actions">
-        {canAssign && pendingOnly ? (
-          <button
-            type="button"
-            className="studio-form__submit"
-            disabled={!dirty || busy}
-            onClick={() => void saveAssignments()}
-          >
-            {busy ? t('safety.savingAssignments') : t('safety.saveAssignments')}
-          </button>
-        ) : null}
-        {canConfirm && pendingOnly ? (
-          <button
-            type="button"
-            className="studio-form__submit"
-            disabled={selectedIds.length === 0 || busy}
-            onClick={() => setConfirmOpen(true)}
-          >
-            {t('safety.confirmReview')}
-          </button>
-        ) : null}
-        {dirty ? (
-          <button
-            type="button"
-            className="studio-confirm-dialog__btn--secondary"
-            onClick={() => setDiscardOpen(true)}
-          >
-            {t('safety.discardLocal')}
-          </button>
-        ) : null}
-      </div>
+      {showSave || showConfirm || showDiscard ? (
+        <div className="studio-cr-dialog__actions">
+          {showSave ? (
+            <button
+              type="button"
+              className="studio-form__submit"
+              disabled={busy || resolving}
+              onClick={() => void saveAssignments()}
+            >
+              {busy ? t('safety.savingAssignments') : t('safety.saveChanges')}
+            </button>
+          ) : null}
+          {showConfirm ? (
+            <button
+              type="button"
+              className="studio-form__submit"
+              disabled={busy || resolving}
+              onClick={() => setConfirmOpen(true)}
+            >
+              {t('safety.confirmReview')}
+            </button>
+          ) : null}
+          {showDiscard ? (
+            <button
+              type="button"
+              className="studio-confirm-dialog__btn--secondary"
+              onClick={() => setDiscardOpen(true)}
+            >
+              {t('safety.discardLocal')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
-      <p className="studio-cr-phase-note">{t('safety.saveVsConfirmNote')}</p>
+      {uxState === 'unsaved_changes' || uxState === 'awaiting_confirmation' ? (
+        <p className="studio-cr-phase-note">{t('safety.saveVsConfirmNote')}</p>
+      ) : null}
 
       <SafetyProfilePicker
         open={pickerOpen}
@@ -482,7 +670,7 @@ export default function ContentReviewSafetyStep({
                 profile_id: profile.id,
                 profile_code: profile.code,
                 sort_order: current.length,
-                has_public_approved_version: profile.has_approved_version,
+                has_public_approved_version: profile.has_approved_version === true ? true : null,
                 approved_title_en: profile.current_approved_version?.title_en ?? null,
                 approved_title_he: profile.current_approved_version?.title_he ?? null,
               },
@@ -522,7 +710,7 @@ export default function ContentReviewSafetyStep({
                   profile_id: detail.id,
                   profile_code: detail.code,
                   sort_order: current.length,
-                  has_public_approved_version: true,
+                  has_public_approved_version: detail.has_approved_version === true ? true : null,
                   approved_title_en: detail.current_approved_content?.title_en ?? null,
                   approved_title_he: detail.current_approved_content?.title_he ?? null,
                 },

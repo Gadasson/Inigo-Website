@@ -282,7 +282,8 @@ export type ContentReviewSafetyAssignment = {
   profile_id: number;
   profile_code: string | null;
   sort_order: number;
-  has_public_approved_version: boolean;
+  /** `null` means the payload omitted the field. Never treat that as unapproved. */
+  has_public_approved_version: boolean | null;
   approved_title_en: string | null;
   approved_title_he: string | null;
 };
@@ -793,7 +794,7 @@ export function parseSafetyAssignment(value: unknown): ContentReviewSafetyAssign
     profile_id: value.profile_id,
     profile_code: asString(value.profile_code),
     sort_order: asNumber(value.sort_order) ?? 0,
-    has_public_approved_version: value.has_public_approved_version === true,
+    has_public_approved_version: asOptionalBoolean(value.has_public_approved_version),
     approved_title_en: asString(value.approved_title_en),
     approved_title_he: asString(value.approved_title_he),
   };

@@ -191,6 +191,7 @@ describe('assignment ordering and titles', () => {
     ]);
     assert.equal(assignments[0]?.profile_code, null);
     assert.equal(assignments[0]?.approved_title_en, null);
+    assert.equal(assignments[0]?.has_public_approved_version, null);
     assert.equal(assignmentTitle(assignments[0]!, 'en'), '');
   });
 });

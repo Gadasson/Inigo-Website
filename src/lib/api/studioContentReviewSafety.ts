@@ -361,7 +361,12 @@ function parseSessionConcurrency(value: unknown): {
 }
 
 export function parseSessionSafetyResponse(payload: Record<string, unknown>): SessionSafetyResponse {
-  const safety: ContentReviewSafety = parseContentReviewSafety(payload);
+  const nestedSafety = isRecord(payload.safety) ? payload.safety : null;
+  const safetySource =
+    Array.isArray(payload.assignments) || payload.safety_review_state != null
+      ? payload
+      : nestedSafety ?? payload;
+  const safety: ContentReviewSafety = parseContentReviewSafety(safetySource);
   const readinessSource = isRecord(payload.readiness) ? payload.readiness : payload;
   const concurrency = parseSessionConcurrency(payload.concurrency);
   const updatedAt =

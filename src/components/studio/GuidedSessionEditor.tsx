@@ -809,10 +809,10 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
       saveState={saveState}
       activeSection={activeSection}
       onSectionChange={setActiveSection}
-          readiness={isEditable ? workspaceReadiness : null}
+      readiness={isEditable ? workspaceReadiness : null}
       welcomeMessage={welcomeVisible && isEditable ? t('welcomeHint') : null}
       onDismissWelcome={dismissWelcome}
-      belowTitle={
+      identity={
         <>
           {showInstructorReassignmentSection ? (
             <GuidedSessionInstructorSection
@@ -846,7 +846,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
             />
           ) : null}
           {reassignSuccess ? (
-            <p className="studio-instructor-section__success" role="status">
+            <p className="studio-instructor-identity__success" role="status">
               {reassignSuccess}
             </p>
           ) : null}

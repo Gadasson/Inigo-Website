@@ -142,21 +142,21 @@ export default function GuidedSessionInstructorReassignDialog({
           <div className="studio-reassign-dialog__confirm">
             <div className="studio-reassign-dialog__compare">
               <div>
-                <p className="studio-instructor-section__label">{t('currentLabel')}</p>
-                <div className="studio-instructor-section__row">
-                  <GuidedSessionInstructorAvatar name={currentName} photoUrl={currentPhotoUrl} size="sm" />
-                  <p className="studio-instructor-section__name">{currentName}</p>
+                <p className="studio-reassign-dialog__label">{t('currentLabel')}</p>
+                <div className="studio-instructor-identity__row">
+                  <GuidedSessionInstructorAvatar name={currentName} photoUrl={currentPhotoUrl} size="md" />
+                  <bdi className="studio-instructor-identity__name">{currentName}</bdi>
                 </div>
               </div>
               <div>
-                <p className="studio-instructor-section__label">{t('proposedLabel')}</p>
-                <div className="studio-instructor-section__row">
+                <p className="studio-reassign-dialog__label">{t('proposedLabel')}</p>
+                <div className="studio-instructor-identity__row">
                   <GuidedSessionInstructorAvatar
                     name={proposedName}
                     photoUrl={draft.kind === 'instructor' ? draft.instructor?.photoUrl : null}
-                    size="sm"
+                    size="md"
                   />
-                  <p className="studio-instructor-section__name">{proposedName}</p>
+                  <bdi className="studio-instructor-identity__name">{proposedName}</bdi>
                 </div>
               </div>
             </div>
@@ -171,8 +171,8 @@ export default function GuidedSessionInstructorReassignDialog({
             {confirmationKind === 'platform' ? (
               <>
                 <p className="studio-confirm-dialog__text">{t('confirmPlatform')}</p>
-                <p className="studio-instructor-section__label">{t('publicCreditLabel')}</p>
-                <p className="studio-instructor-section__name">{proposedCredit}</p>
+                <p className="studio-reassign-dialog__label">{t('publicCreditLabel')}</p>
+                <bdi className="studio-instructor-identity__name">{proposedCredit}</bdi>
                 <p className="studio-confirm-dialog__text">
                   {t('confirmPlatformCredit', { credit: proposedCredit })}
                 </p>

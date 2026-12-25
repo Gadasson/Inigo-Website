@@ -418,10 +418,22 @@ describe('instructor reassignment editor safety', () => {
       'utf8',
     );
     const workspace = readFileSync(join(ROOT, 'src/components/studio/workspace/CreatorWorkspace.tsx'), 'utf8');
+    const section = readFileSync(
+      join(ROOT, 'src/components/studio/guided-session/GuidedSessionInstructorSection.tsx'),
+      'utf8',
+    );
+    const css = readFileSync(join(ROOT, 'src/app/studio/studio.css'), 'utf8');
     assert.match(editor, /reassignGuidedSessionInstructor/);
     assert.equal(editor.includes('publishGuidedSession'), false);
-    assert.match(editor, /belowTitle/);
-    assert.match(workspace, /belowTitle/);
+    assert.match(editor, /identity=/);
+    assert.match(workspace, /identity/);
+    assert.equal(workspace.includes('belowTitle'), false);
+    assert.match(workspace, /\{identity\}[\s\S]*lastSavedLabel/);
+    assert.match(section, /studio-instructor-identity/);
+    assert.match(section, /<bdi/);
+    assert.equal(section.includes('studio-instructor-section'), false);
+    assert.equal(css.includes('.studio-instructor-section'), false);
+    assert.match(css, /\.studio-instructor-identity__row \{[\s\S]*justify-content: flex-start/);
     assert.match(api, /reassign-instructor/);
     assert.match(api, /expected_updated_at/);
     assert.equal(api.includes('body.owner_user'), false);

@@ -23,7 +23,7 @@ type Props = {
   readiness?: WorkspaceReadiness | null;
   welcomeMessage?: string | null;
   onDismissWelcome?: () => void;
-  belowTitle?: ReactNode;
+  identity?: ReactNode;
   children: ReactNode;
 };
 
@@ -39,7 +39,7 @@ export default function CreatorWorkspace({
   readiness = null,
   welcomeMessage = null,
   onDismissWelcome,
-  belowTitle = null,
+  identity = null,
   children,
 }: Props) {
   const t = useTranslations('editor');
@@ -63,6 +63,7 @@ export default function CreatorWorkspace({
             {statusLabel}
           </span>
         </div>
+        {identity}
         {lastSavedLabel ? (
           <p
             className={`creator-workspace__saved studio-editor__save-status${
@@ -75,8 +76,6 @@ export default function CreatorWorkspace({
           </p>
         ) : null}
       </header>
-
-      {belowTitle}
 
       <nav className="creator-workspace__tabs" aria-label={t('tabsAria')}>
         {CREATOR_WORKSPACE_SECTIONS.map((section) => (
