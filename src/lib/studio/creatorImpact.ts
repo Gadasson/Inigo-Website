@@ -500,6 +500,41 @@ export function formatCreatorImpactAverage(value: number, locale: string): strin
   }).format(rounded);
 }
 
+export function creatorImpactRoundedAverage(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export type CreatorImpactReturningStatementKey =
+  | 'returningStatement'
+  | 'returningStatementOneReturning'
+  | 'returningStatementOneEach';
+
+export function creatorImpactReturningStatementKey(
+  returning: number,
+  unique: number,
+): CreatorImpactReturningStatementKey {
+  if (returning === 1 && unique === 1) return 'returningStatementOneEach';
+  if (returning === 1) return 'returningStatementOneReturning';
+  return 'returningStatement';
+}
+
+export type CreatorImpactInsightKey =
+  | 'insightAverage'
+  | 'insightAverageOne'
+  | 'insightAverageSingle'
+  | 'insightAverageSingleOne';
+
+export function creatorImpactInsightKey(
+  average: number,
+  uniquePractitioners: number,
+): CreatorImpactInsightKey {
+  const onePractice = creatorImpactRoundedAverage(average) === 1;
+  if (uniquePractitioners === 1) {
+    return onePractice ? 'insightAverageSingleOne' : 'insightAverageSingle';
+  }
+  return onePractice ? 'insightAverageOne' : 'insightAverage';
+}
+
 export function creatorImpactPracticeInsightAverage(
   payload: Pick<CreatorImpactPayload, 'empty' | 'practiceMetricsSuppressed' | 'practice'> | null,
 ): number | null {

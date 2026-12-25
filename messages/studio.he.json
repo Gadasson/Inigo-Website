@@ -2308,7 +2308,10 @@
     "returningHeadline": "{count, plural, one {אדם אחד בחר לחזור ולתרגל איתך} two {# אנשים בחרו לחזור ולתרגל איתך} many {# אנשים בחרו לחזור ולתרגל איתך} other {# אנשים בחרו לחזור ולתרגל איתך}}",
     "returningShare": "{percent}% מכלל המתרגלים שלך בתקופה הזו",
     "returningStatement": "{returning} מתוך {unique} מתרגלים חזרו לתרגל איתך",
+    "returningStatementOneReturning": "מתרגל אחד מתוך {unique} מתרגלים חזר לתרגל איתך",
+    "returningStatementOneEach": "מתרגל אחד חזר לתרגל איתך",
     "returningNone": "בתקופה הזו עדיין אף אחד לא חזר לתרגל איתך.",
+    "returningNoneOne": "המתרגל בתקופה הזו עדיין לא חזר לתרגל איתך.",
     "returningHint": "אנשים שהשלימו לפחות שני תרגולים שלך בתקופה שנבחרה.",
     "returningHintLabel": "הסבר על מתרגלים חוזרים",
     "practiceTitle": "תרגול",
@@ -2321,6 +2324,9 @@
     "newFollowersHint": "אנשים שעקבו בתקופה הזו ועדיין עוקבים אחריך.",
     "newFollowersHintLabel": "הסבר על עוקבים חדשים",
     "insightAverage": "בממוצע, כל מתרגל השלים {average} תרגולים שלך בתקופה שנבחרה.",
+    "insightAverageOne": "בממוצע, כל מתרגל השלים תרגול אחד שלך בתקופה שנבחרה.",
+    "insightAverageSingle": "המתרגל השלים {average} תרגולים שלך בתקופה שנבחרה.",
+    "insightAverageSingleOne": "המתרגל השלים תרגול אחד שלך בתקופה שנבחרה.",
     "sessionsTitle": "ביצועי התרגולים",
     "sessionsPractice": "תרגול",
     "sessionsPractitioners": "מתרגלים",
@@ -2328,8 +2334,8 @@
     "sessionsReturning": "אחוז חוזרים",
     "sessionsReturningHint": "אחוז המתרגלים שהשלימו את אותו התרגול לפחות פעמיים בתקופה שנבחרה.",
     "sessionsReturningHintLabel": "הסבר על אחוז חוזרים",
-    "sessionsEmptyTitle": "עדיין אין מספיק נתונים להצגת ביצועים לפי תרגול.",
-    "sessionsEmptyBody": "כדי לשמור על פרטיות המתרגלים, נתונים יוצגו עבור תרגולים שבהם השתתפו לפחות 5 אנשים בתקופה שנבחרה.",
+    "sessionsEmptyTitle": "עדיין אין ביצועים לפי תרגול להצגה.",
+    "sessionsEmptyBody": "כשיהיו השלמות בתקופה שנבחרה, פירוט התרגולים יופיע כאן.",
     "sessionsShowMore": "הצגת תרגולים נוספים",
     "sessionsLoadMoreError": "לא ניתן לטעון תרגולים נוספים כרגע.",
     "untitledPractice": "תרגול ללא שם",
@@ -2338,6 +2344,6 @@
     "durationLessThanMinute": "פחות מדקה",
     "durationMinutes": "{count, plural, one {דקה אחת} two {# דקות} many {# דקות} other {# דקות}}",
     "durationHours": "{count, plural, one {שעה אחת} two {שעתיים} many {# שעות} other {# שעות}}",
-    "durationHoursMinutes": "{hours, plural, one {שעה} two {שעתיים} many {# שעות} other {# שעות}} ו־{minutes, plural, one {דקה} two {# דקות} many {# דקות} other {# דקות}}"
+    "durationHoursMinutes": "{hours, plural, one {שעה אחת} two {שעתיים} many {# שעות} other {# שעות}} ו־{minutes, plural, one {דקה אחת} two {# דקות} many {# דקות} other {# דקות}}"
   }
 }

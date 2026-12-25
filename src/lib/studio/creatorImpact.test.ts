@@ -13,8 +13,10 @@ import {
   appendCreatorImpactSessions,
   averageCompletedPracticesPerPractitioner,
   creatorImpactFollowersVisible,
+  creatorImpactInsightKey,
   creatorImpactPracticeInsightAverage,
   creatorImpactRequestPath,
+  creatorImpactReturningStatementKey,
   creatorImpactSessionCursor,
   creatorImpactSessionTableState,
   formatCreatorImpactAverage,
@@ -203,6 +205,33 @@ describe('creator impact contract parsing', () => {
     assert.equal(parsed.practice, null);
     assert.equal(creatorImpactFollowersVisible(parsed.followers), true);
     assert.equal(parsed.followers.totalFollowers, 50);
+
+    const suppressedZeros = parseCreatorImpactPayload(
+      {
+        ...SAMPLE,
+        empty: false,
+        privacy: { practice_metrics_suppressed: true, reason: 'small_cohort' },
+        summary: {
+          unique_practitioners: 0,
+          completed_practices: 0,
+          practice_duration_seconds: 0,
+          returning_practitioners: 0,
+          returning_practitioner_percentage: 0,
+          total_followers: 50,
+          new_active_followers: 3,
+        },
+        session_performance: {
+          items: [SESSION_ITEM],
+          has_more: false,
+        },
+      },
+      '30d',
+    );
+    assert.ok(suppressedZeros);
+    assert.equal(suppressedZeros.practiceMetricsSuppressed, true);
+    assert.equal(suppressedZeros.practice, null);
+    assert.equal(creatorImpactSessionTableState(suppressedZeros), 'hidden');
+    assert.equal(creatorImpactFollowersVisible(suppressedZeros.followers), true);
   });
 
   it('keeps followers visible on the empty state', () => {
@@ -556,13 +585,25 @@ describe('creator impact studio entry', () => {
     );
     assert.equal(he.impact.returningHint, 'אנשים שהשלימו לפחות שני תרגולים שלך בתקופה שנבחרה.');
     assert.equal(he.impact.returningStatement, '{returning} מתוך {unique} מתרגלים חזרו לתרגל איתך');
+    assert.equal(he.impact.returningStatementOneEach, 'מתרגל אחד חזר לתרגל איתך');
+    assert.equal(
+      he.impact.returningStatementOneReturning,
+      'מתרגל אחד מתוך {unique} מתרגלים חזר לתרגל איתך',
+    );
+    assert.equal(he.impact.returningNoneOne, 'המתרגל בתקופה הזו עדיין לא חזר לתרגל איתך.');
     assert.equal(
       he.impact.insightAverage,
       'בממוצע, כל מתרגל השלים {average} תרגולים שלך בתקופה שנבחרה.',
     );
+    assert.equal(he.impact.insightAverageOne, 'בממוצע, כל מתרגל השלים תרגול אחד שלך בתקופה שנבחרה.');
+    assert.equal(he.impact.insightAverageSingleOne, 'המתרגל השלים תרגול אחד שלך בתקופה שנבחרה.');
+    assert.equal(he.impact.durationHours.includes('שעה אחת'), true);
+    assert.equal(he.impact.durationMinutes.includes('דקה אחת'), true);
     assert.equal(en.home.tabImpact, 'Analytics & Insights');
     assert.equal(en.home.impactLede, 'An overview of your practices, audience and activity on Inigo.');
     assert.equal(en.impact.emptyTitle, 'No practice data for the selected period');
+    assert.equal(en.impact.returningStatementOneEach, 'One practitioner returned to practice with you');
+    assert.equal(en.impact.insightAverageSingleOne, 'The practitioner completed 1 of your practices in the selected period.');
     assert.equal(en.impact.periodCustom, 'Custom range');
     assert.equal(he.impact.periodCustom, 'טווח תאריכים');
     assert.equal(en.impact.totalFollowers, 'Total followers');
@@ -586,11 +627,10 @@ describe('creator impact studio entry', () => {
       en.impact.sessionsReturningHint,
       'The percentage of practitioners who completed this practice at least twice during the selected period.',
     );
-    assert.equal(he.impact.sessionsEmptyTitle, 'עדיין אין מספיק נתונים להצגת ביצועים לפי תרגול.');
-    assert.equal(
-      he.impact.sessionsEmptyBody,
-      'כדי לשמור על פרטיות המתרגלים, נתונים יוצגו עבור תרגולים שבהם השתתפו לפחות 5 אנשים בתקופה שנבחרה.',
-    );
+    assert.equal(he.impact.sessionsEmptyTitle, 'עדיין אין ביצועים לפי תרגול להצגה.');
+    assert.equal(he.impact.sessionsEmptyBody, 'כשיהיו השלמות בתקופה שנבחרה, פירוט התרגולים יופיע כאן.');
+    assert.equal(JSON.stringify(he.impact).includes('לפחות 5'), false);
+    assert.equal(JSON.stringify(en.impact).includes('at least 5'), false);
     assert.equal(en.impact.sessionsShowMore, 'Show more practices');
     assert.equal(he.impact.sessionsShowMore, 'הצגת תרגולים נוספים');
   });
@@ -698,6 +738,72 @@ describe('creator impact session performance', () => {
       ),
       'rows',
     );
+    assert.equal(
+      creatorImpactSessionTableState(
+        payload({
+          practice: {
+            uniquePractitioners: 1,
+            completedPractices: 1,
+            practiceDurationSeconds: 60,
+            returningPractitioners: 0,
+            returningPractitionerPercentage: 0,
+          },
+          sessionPerformance: {
+            items: [sessionItem({ uniquePractitioners: 1, completedPractices: 1, returningPractitioners: 0, returningPractitionerPercentage: 0 })],
+            hasMore: false,
+          },
+        }),
+      ),
+      'rows',
+    );
+  });
+
+  it('parses a single practitioner and a genuine zero returning rate', () => {
+    const parsed = parseCreatorImpactPayload(
+      {
+        ...SAMPLE,
+        empty: false,
+        privacy: { practice_metrics_suppressed: false, reason: null },
+        summary: {
+          unique_practitioners: 1,
+          completed_practices: 1,
+          practice_duration_seconds: 60,
+          returning_practitioners: 0,
+          returning_practitioner_percentage: 0,
+          total_followers: 2,
+          new_active_followers: 0,
+        },
+        session_performance: {
+          items: [
+            {
+              guided_session_id: 8,
+              title: 'First practice',
+              thumbnail_url: null,
+              unique_practitioners: 1,
+              completed_practices: 1,
+              returning_practitioners: 0,
+              returning_practitioner_percentage: 0,
+            },
+          ],
+          has_more: false,
+        },
+      },
+      '30d',
+    );
+    assert.ok(parsed);
+    assert.equal(parsed.empty, false);
+    assert.equal(parsed.practiceMetricsSuppressed, false);
+    assert.equal(parsed.practice?.uniquePractitioners, 1);
+    assert.equal(parsed.practice?.returningPractitioners, 0);
+    assert.equal(parsed.practice?.returningPractitionerPercentage, 0);
+    assert.equal(formatReturningPercentage(parsed.practice?.returningPractitionerPercentage ?? -1), 0);
+    assert.equal(parsed.sessionPerformance?.items[0]?.uniquePractitioners, 1);
+    assert.equal(creatorImpactSessionTableState(parsed), 'rows');
+    assert.equal(creatorImpactReturningStatementKey(1, 1), 'returningStatementOneEach');
+    assert.equal(creatorImpactReturningStatementKey(1, 4), 'returningStatementOneReturning');
+    assert.equal(creatorImpactInsightKey(1, 1), 'insightAverageSingleOne');
+    assert.equal(creatorImpactInsightKey(1, 3), 'insightAverageOne');
+    assert.equal(creatorImpactSessionCursor(parsed.sessionPerformance!.items[0]!), '1:1:8');
   });
 
   it('builds the last-row cursor and appends without duplicates or replacing the summary', () => {
@@ -782,6 +888,10 @@ describe('creator impact session performance', () => {
     assert.match(dashboard, /onError=\{\(\) => setFailed\(true\)\}/);
     assert.match(dashboard, /loading="lazy"/);
     assert.match(dashboard, /sessionsEmptyTitle/);
+    assert.match(dashboard, /returningNoneOne/);
+    assert.match(dashboard, /returningPractitionerPercentage != null/);
+    assert.match(dashboard, /returningCount === 0/);
+    assert.equal(dashboard.includes('לפחות 5'), false);
     assert.equal(dashboard.includes("t('emptyTitle')") && dashboard.includes('sessionsEmptyTitle'), true);
     const loadMore = dashboard.slice(
       dashboard.indexOf('const loadMoreSessions'),

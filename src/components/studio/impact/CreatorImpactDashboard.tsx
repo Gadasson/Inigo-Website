@@ -12,8 +12,10 @@ import {
   CREATOR_IMPACT_PERIODS,
   DEFAULT_CREATOR_IMPACT_QUERY,
   creatorImpactFollowersVisible,
+  creatorImpactInsightKey,
   creatorImpactPracticeInsightAverage,
   creatorImpactQueriesEqual,
+  creatorImpactReturningStatementKey,
   creatorImpactSessionCursor,
   creatorImpactSessionTableState,
   formatCreatorImpactAverage,
@@ -401,15 +403,22 @@ export default function CreatorImpactDashboard({ active = true }: Props) {
   const practice = payload?.practice;
   const returningCount = practice?.returningPractitioners ?? 0;
   const uniqueCount = practice?.uniquePractitioners ?? 0;
-  const showReturningFeature = practiceVisible && returningCount > 0;
-  const showReturningQuiet = practiceVisible && returningCount === 0 && uniqueCount > 0;
-  const percentage =
-    practice?.returningPractitionerPercentage != null && uniqueCount > 0
+  const showReturningRate = practiceVisible && uniqueCount > 0;
+  const showReturningFeature = showReturningRate && returningCount > 0;
+  const showReturningQuiet = showReturningRate && returningCount === 0;
+  const percentage = showReturningRate
+    ? practice?.returningPractitionerPercentage != null
       ? formatReturningPercentage(practice.returningPractitionerPercentage)
-      : null;
+      : returningCount === 0
+        ? 0
+        : null
+    : null;
   const insightAverage = creatorImpactPracticeInsightAverage(payload);
   const insightLabel =
     insightAverage == null ? null : formatCreatorImpactAverage(insightAverage, locale);
+  const insightKey =
+    insightAverage == null ? null : creatorImpactInsightKey(insightAverage, uniqueCount);
+  const returningStatementKey = creatorImpactReturningStatementKey(returningCount, uniqueCount);
   const customSelected = customOpen || query.kind === 'custom';
   const showBody =
     payload != null && !unavailable && !error && (!loading || customOpen);
@@ -654,7 +663,7 @@ export default function CreatorImpactDashboard({ active = true }: Props) {
               ) : null}
               {percentage != null ? <span className="studio-impact__returning-divider" aria-hidden /> : null}
               <div id="studio-impact-returning" className="studio-impact__returning-statement">
-                {t('returningStatement', { returning: returningCount, unique: uniqueCount })}
+                {t(returningStatementKey, { returning: returningCount, unique: uniqueCount })}
                 <StudioFieldHint
                   id="studio-impact-returning-hint"
                   text={t('returningHint')}
@@ -667,8 +676,12 @@ export default function CreatorImpactDashboard({ active = true }: Props) {
           {showReturningQuiet ? (
             <section className="studio-impact__returning studio-impact__returning--quiet">
               <ReturningLandscape />
+              {percentage != null ? (
+                <p className="studio-impact__returning-percent">{percentage}%</p>
+              ) : null}
+              {percentage != null ? <span className="studio-impact__returning-divider" aria-hidden /> : null}
               <div className="studio-impact__returning-statement">
-                {t('returningNone')}
+                {t(uniqueCount === 1 ? 'returningNoneOne' : 'returningNone')}
                 <StudioFieldHint
                   id="studio-impact-returning-hint"
                   text={t('returningHint')}
@@ -723,10 +736,10 @@ export default function CreatorImpactDashboard({ active = true }: Props) {
             </dl>
           ) : null}
 
-          {insightLabel ? (
+          {insightLabel && insightKey ? (
             <p className="studio-impact__insight">
               <InsightIcon />
-              <span>{t('insightAverage', { average: insightLabel })}</span>
+              <span>{t(insightKey, { average: insightLabel })}</span>
             </p>
           ) : null}
 
