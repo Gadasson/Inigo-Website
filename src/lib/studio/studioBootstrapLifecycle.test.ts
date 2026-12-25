@@ -30,6 +30,7 @@ function createHarness() {
   let tokenImpl: () => Promise<string | null> = async () => 'token-a';
   let tokenCalls = 0;
   const snapshots: StudioAccessSession[] = [];
+  let nowMs = 1_700_000_000_000;
 
   const lifecycle = createStudioBootstrapLifecycle({
     timeoutMs: STUDIO_BOOTSTRAP_TIMEOUT_MS,
@@ -51,6 +52,7 @@ function createHarness() {
       clearTimer: (id) => {
         timers.delete(id as number);
       },
+      now: () => nowMs,
     },
   });
 
@@ -59,6 +61,12 @@ function createHarness() {
     fetches,
     snapshots,
     timers,
+    get nowMs() {
+      return nowMs;
+    },
+    setNow(next: number) {
+      nowMs = next;
+    },
     get tokenCalls() {
       return tokenCalls;
     },
@@ -90,6 +98,7 @@ describe('Studio bootstrap recovery', () => {
     await harness.flush();
     assert.equal(harness.lifecycle.snapshot().phase, 'connected');
     assert.equal(harness.lifecycle.snapshot().access?.enabled, true);
+    assert.equal(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, harness.nowMs);
     assert.equal(harness.timers.size, 0);
   });
 
@@ -259,6 +268,93 @@ describe('Studio bootstrap recovery', () => {
     harness.lifecycle.refreshBackground();
     assert.equal(harness.fetches.length, 1);
     assert.equal(harness.tokenCalls, 1);
+  });
+
+  it('keeps an equivalent connected grant when a later bootstrap returns the same access', async () => {
+    const harness = createHarness();
+    harness.lifecycle.setUser('ada');
+    await harness.flush();
+    harness.fetches[0]!.resolve(result());
+    await harness.flush();
+    const connected = harness.lifecycle.snapshot().access;
+    const firstSuccessAt = harness.lifecycle.snapshot().lastSuccessfulBootstrapAt;
+
+    harness.setNow(harness.nowMs + 60_000);
+    harness.lifecycle.refresh();
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().phase, 'connected');
+    harness.fetches[1]!.resolve(result(parseStudioAccess({ studio_access: { enabled: true, is_studio_creator: true } })));
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().phase, 'connected');
+    assert.equal(harness.lifecycle.snapshot().access, connected);
+    assert.equal(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, harness.nowMs);
+    assert.notEqual(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, firstSuccessAt);
+  });
+
+  it('still runs an explicit refresh inside the five-minute freshness window', async () => {
+    const harness = createHarness();
+    harness.lifecycle.setUser('ada');
+    await harness.flush();
+    harness.fetches[0]!.resolve(result());
+    await harness.flush();
+    assert.equal(harness.fetches.length, 1);
+
+    harness.setNow(harness.nowMs + 30_000);
+    harness.lifecycle.refresh();
+    await harness.flush();
+    assert.equal(harness.fetches.length, 2);
+    assert.equal(harness.lifecycle.snapshot().phase, 'connected');
+    harness.fetches[1]!.resolve(result());
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().phase, 'connected');
+    assert.equal(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, harness.nowMs);
+  });
+
+  it('clears bootstrap freshness on sign-out and on an account switch', async () => {
+    const harness = createHarness();
+    harness.lifecycle.setUser('ada');
+    await harness.flush();
+    harness.fetches[0]!.resolve(result());
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, harness.nowMs);
+
+    harness.lifecycle.setUser(null);
+    assert.equal(harness.lifecycle.snapshot().phase, 'idle');
+    assert.equal(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, null);
+
+    harness.lifecycle.setUser('ada');
+    await harness.flush();
+    harness.fetches[1]!.resolve(result());
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, harness.nowMs);
+
+    harness.lifecycle.setUser('bea');
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().phase, 'loading');
+    assert.equal(harness.lifecycle.snapshot().userId, 'bea');
+    assert.equal(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, null);
+    harness.fetches[2]!.resolve(result(denied));
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().phase, 'denied');
+    assert.equal(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, harness.nowMs);
+  });
+
+  it('applies permission denial from a background refresh immediately', async () => {
+    const harness = createHarness();
+    harness.lifecycle.setUser('ada');
+    await harness.flush();
+    harness.fetches[0]!.resolve(result());
+    await harness.flush();
+
+    harness.setNow(harness.nowMs + 10_000);
+    harness.lifecycle.refreshBackground();
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().phase, 'connected');
+    harness.fetches[1]!.resolve(result(denied));
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().phase, 'denied');
+    assert.equal(harness.lifecycle.snapshot().access, null);
+    assert.equal(harness.lifecycle.snapshot().lastSuccessfulBootstrapAt, harness.nowMs);
   });
 
   it('keeps editorial deep links gated until bootstrap confirms access', async () => {

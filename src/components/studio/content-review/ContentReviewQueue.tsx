@@ -12,8 +12,6 @@ import {
   type ContentReviewQueueItem,
 } from '@/lib/api/studioContentReview';
 import {
-  CONTENT_REVIEW_EDITORIAL_FILTER_OPTIONS,
-  CONTENT_REVIEW_LIFECYCLE_FILTER_OPTIONS,
   CONTENT_REVIEW_SEARCH_DEBOUNCE_MS,
   contentReviewQueueHref,
   contentReviewPracticeLeadName,
@@ -22,16 +20,17 @@ import {
   formatContentReviewDuration,
   overallReadinessLabelKey,
   parseContentReviewQueueSearchParams,
-  reviewStatusLabelKey,
   safetyStateLabelKey,
   toContentReviewQueueApiParams,
   type ContentReviewQueueFilterState,
 } from '@/lib/studio/contentReviewEditor';
 import {
-  EDITORIAL_QUEUE_AWAITING,
+  DEFAULT_MANAGEMENT_FILTER,
+  MANAGEMENT_PRIMARY_FILTERS,
   assignedLastReviewerLabel,
-  editorialQueueFilterLabelKey,
-  editorialStatusLabelKey,
+  managementFilterLabelKey,
+  managementStatusPresentation,
+  type ManagementFilter,
 } from '@/lib/studio/contentReviewLifecycle';
 import { formatSessionDate } from '@/lib/studio/formatSessionDate';
 import { CONTENT_MANAGEMENT_HREF, contentReviewSessionHref } from '@/lib/studio/studioAreas';
@@ -44,20 +43,19 @@ function readinessClass(state: string | null | undefined): string {
 }
 
 function statusClass(status: string): string {
-  if (status === 'pending_review' || status === 'in_review') {
+  if (status === 'pending_review' || status === 'in_review' || status === 'requires_attention') {
     return 'studio-dd-badge studio-dd-badge--draft';
   }
   if (status === 'resubmitted') return 'studio-dd-badge studio-dd-badge--resubmitted';
   if (status === 'changes_requested') return 'studio-dd-badge studio-dd-badge--returned';
   if (status === 'rejected') return 'studio-dd-badge studio-dd-badge--rejected';
-  if (status === 'live') return 'studio-dd-badge studio-dd-badge--published';
-  if (status === 'archived') return 'studio-dd-badge studio-dd-badge--archived';
+  if (status === 'live' || status === 'approved' || status === 'published') {
+    return 'studio-dd-badge studio-dd-badge--published';
+  }
+  if (status === 'offline' || status === 'archived' || status === 'unavailable') {
+    return 'studio-dd-badge studio-dd-badge--archived';
+  }
   return 'studio-dd-badge studio-dd-badge--empty';
-}
-
-function queueFilterValue(filters: ContentReviewQueueFilterState): string {
-  if (filters.review_status) return `lifecycle:${filters.review_status}`;
-  return filters.editorial_status || EDITORIAL_QUEUE_AWAITING;
 }
 
 export default function ContentReviewQueue() {
@@ -119,7 +117,26 @@ export default function ContentReviewQueue() {
       setForbidden(false);
       try {
         const token = await getIdToken();
-        const data = await fetchContentReviewQueue(toContentReviewQueueApiParams(filters), token);
+        let data;
+        try {
+          data = await fetchContentReviewQueue(toContentReviewQueueApiParams(filters), token);
+          if (!data.filters.management) {
+            data = await fetchContentReviewQueue(
+              toContentReviewQueueApiParams(filters, { legacy: true }),
+              token,
+            );
+          }
+        } catch (err) {
+          const failure = parseContentReviewApiFailure(err);
+          if (failure.status === 400 && failure.field === 'management') {
+            data = await fetchContentReviewQueue(
+              toContentReviewQueueApiParams(filters, { legacy: true }),
+              token,
+            );
+          } else {
+            throw err;
+          }
+        }
         if (cancelled) return;
         setRows(data.results);
         setTotal(data.pagination.total_count);
@@ -154,8 +171,17 @@ export default function ContentReviewQueue() {
     Boolean(filters.q) ||
     Boolean(filters.creator) ||
     Boolean(filters.language) ||
-    Boolean(filters.review_status) ||
-    filters.editorial_status !== EDITORIAL_QUEUE_AWAITING;
+    filters.management !== DEFAULT_MANAGEMENT_FILTER;
+
+  function selectManagement(management: ManagementFilter) {
+    replaceFilters({
+      ...filters,
+      management,
+      editorial_status: '',
+      review_status: '',
+      page: 1,
+    });
+  }
 
   return (
     <main className="studio-workspace">
@@ -174,6 +200,26 @@ export default function ContentReviewQueue() {
             {t('backToStudio')}
           </Link>
         </header>
+
+        <div className="studio-session-filters studio-cr-queue__tabs" role="tablist" aria-label={t('queuePrimaryAria')}>
+          {MANAGEMENT_PRIMARY_FILTERS.map((management) => {
+            const isActive = filters.management === management;
+            return (
+              <button
+                key={management}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`studio-session-filters__btn${
+                  isActive ? ' studio-session-filters__btn--active' : ''
+                }`}
+                onClick={() => selectManagement(management)}
+              >
+                {t(managementFilterLabelKey(management))}
+              </button>
+            );
+          })}
+        </div>
 
         <section className="studio-cr-filters studio-cr-filters--queue" aria-label={t('filtersAria')}>
           <label className="studio-form__field studio-cr-filters__search">
@@ -207,39 +253,18 @@ export default function ContentReviewQueue() {
               <option value="en">{t('languageEn')}</option>
             </select>
           </label>
-          <label className="studio-form__field">
-            <span>{t('filterStatus')}</span>
+          <label className="studio-form__field studio-cr-filters__archived">
+            <span>{t('queueFilters.archived')}</span>
             <select
-              value={queueFilterValue(filters)}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value.startsWith('lifecycle:')) {
-                  replaceFilters({
-                    ...filters,
-                    review_status: value.slice('lifecycle:'.length),
-                    editorial_status: '',
-                    page: 1,
-                  });
-                  return;
-                }
-                replaceFilters({
-                  ...filters,
-                  editorial_status: value,
-                  review_status: '',
-                  page: 1,
-                });
-              }}
+              value={filters.management === 'archived' ? 'archived' : ''}
+              onChange={(event) =>
+                selectManagement(
+                  event.target.value === 'archived' ? 'archived' : DEFAULT_MANAGEMENT_FILTER,
+                )
+              }
             >
-              {CONTENT_REVIEW_EDITORIAL_FILTER_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {t(editorialQueueFilterLabelKey(status))}
-                </option>
-              ))}
-              {CONTENT_REVIEW_LIFECYCLE_FILTER_OPTIONS.map((status) => (
-                <option key={status} value={`lifecycle:${status}`}>
-                  {t(reviewStatusLabelKey(status))}
-                </option>
-              ))}
+              <option value="">{t('queueFilters.archivedOff')}</option>
+              <option value="archived">{t('queueFilters.archived')}</option>
             </select>
           </label>
         </section>
@@ -286,6 +311,15 @@ export default function ContentReviewQueue() {
             <p className="studio-session-list__empty-text">
               {hasActiveFilters ? t('emptyFilteredBody') : t('emptyBody')}
             </p>
+            {filters.q && filters.management !== 'published' && filters.management !== 'all' ? (
+              <button
+                type="button"
+                className="studio-form__submit"
+                onClick={() => selectManagement('published')}
+              >
+                {t('searchPublishedCta')}
+              </button>
+            ) : null}
           </div>
         ) : null}
 
@@ -307,10 +341,10 @@ export default function ContentReviewQueue() {
                   row.duration_seconds,
                 );
                 const updated = formatSessionDate(row.updated_at ?? undefined, locale);
-                const editorialStatus = row.editorial_status;
-                const statusLabel = editorialStatus
-                  ? t(editorialStatusLabelKey(editorialStatus))
-                  : t(reviewStatusLabelKey(row.review_status));
+                const presentation = managementStatusPresentation({
+                  editorialStatus: row.editorial_status,
+                  reviewStatus: row.review_status,
+                });
                 const originalSubmitted = formatSessionDate(
                   row.original_submitted_at ?? undefined,
                   locale,
@@ -344,10 +378,15 @@ export default function ContentReviewQueue() {
                           <h2 className="studio-cr-queue__title">
                             {row.title.trim() || t('untitled')}
                           </h2>
-                          <span className={statusClass(editorialStatus || row.review_status)}>
-                            {statusLabel}
+                          <span className={statusClass(presentation.primaryTone)}>
+                            {t(presentation.primaryKey as never)}
                           </span>
                         </div>
+                        {presentation.secondaryKey ? (
+                          <p className="studio-cr-queue__updated">
+                            {t(presentation.secondaryKey as never)}
+                          </p>
+                        ) : null}
                         <p className="studio-cr-queue__meta">
                           {[
                             practiceLead || null,

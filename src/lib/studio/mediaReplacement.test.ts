@@ -82,6 +82,22 @@ describe('session phase', () => {
     assert.equal(en.sessions.statusLive, 'Live');
     assert.notEqual(en.sessions.statusLive, en.sessions.statusAwaitingApproval);
   });
+
+  it('labels previously published offline sessions separately from awaiting review', () => {
+    assert.equal(
+      studioSessionPhase({
+        status: 'available',
+        is_available: false,
+        published_at: '2026-12-01T00:00:00Z',
+      }),
+      'offline',
+    );
+    assert.equal(
+      guidedSessionStatusLabel('available', false, '2026-12-01T00:00:00Z'),
+      'Previously published · offline',
+    );
+    assert.equal(en.sessions.statusOffline, 'Previously published · offline');
+  });
 });
 
 describe('live replacement presentation', () => {

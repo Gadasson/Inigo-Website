@@ -1,5 +1,6 @@
 import { studioFetch } from '@/lib/api/studioApiClient';
 import {
+  overlayEditorialPermittedActions,
   parseContentReviewEditorialSummary,
   parseContentReviewPermissions,
   parseContentReviewPublicationContract,
@@ -128,7 +129,10 @@ export type EditorialMetadataResponse = {
   id: number;
   session_id: string;
   review_status: ContentReviewStatus;
+  editorial_status: string | null;
+  editorial: ContentReviewEditorialSummary | null;
   permissions: ContentReviewPermissions;
+  permitted_actions: ContentReviewEditorialSummary['permitted_actions'] | null;
   values: MetadataValues;
   editable_fields: MetadataEditableField[];
   field_schema: Record<string, MetadataFieldSchemaEntry>;
@@ -168,6 +172,8 @@ export type MetadataPatchBody = Partial<{
   library_topic_codes: string[];
 }> & {
   expected_updated_at: string;
+  /** Required by post-publication material metadata edits. */
+  confirm_safety?: boolean;
 };
 
 export type MetadataSafetyImpactResponse = {
@@ -177,6 +183,7 @@ export type MetadataSafetyImpactResponse = {
   current_safety_review_state: string | null;
   changed_material_fields: string[];
   would_invalidate_safety_confirmation: boolean;
+  requires_safety_reconfirmation: boolean;
   material_fields: string[];
   note_en: string | null;
 };
@@ -416,6 +423,24 @@ function parsePracticeFlowPermittedActions(
     publish: value.publish === true,
     add_note: value.add_note === true,
     edit_editorial_metadata: value.edit_editorial_metadata === true,
+    edit_practice_flow:
+      typeof value.edit_practice_flow === 'boolean' ? value.edit_practice_flow : undefined,
+    assign_safety_profiles:
+      typeof value.assign_safety_profiles === 'boolean' ? value.assign_safety_profiles : undefined,
+    confirm_safety_review:
+      typeof value.confirm_safety_review === 'boolean' ? value.confirm_safety_review : undefined,
+    post_publication_editorial_edit:
+      typeof value.post_publication_editorial_edit === 'boolean'
+        ? value.post_publication_editorial_edit
+        : undefined,
+    restore_to_app: typeof value.restore_to_app === 'boolean' ? value.restore_to_app : undefined,
+    approve: typeof value.approve === 'boolean' ? value.approve : undefined,
+    approve_and_publish:
+      typeof value.approve_and_publish === 'boolean' ? value.approve_and_publish : undefined,
+    publish_approved:
+      typeof value.publish_approved === 'boolean' ? value.publish_approved : undefined,
+    take_offline: typeof value.take_offline === 'boolean' ? value.take_offline : undefined,
+    restore: typeof value.restore === 'boolean' ? value.restore : undefined,
   };
 }
 
@@ -436,11 +461,23 @@ function overlayPracticeFlowPermissions(
 export function parseEditorialMetadataResponse(value: unknown): EditorialMetadataResponse {
   const source = isRecord(value) ? value : {};
   const safety = isRecord(source.safety) ? source.safety : {};
+  const permittedActions = parsePracticeFlowPermittedActions(source.permitted_actions);
+  const editorial = overlayEditorialPermittedActions(
+    parseContentReviewEditorialSummary(source.editorial),
+    source.permitted_actions,
+  );
   return {
     id: asNumber(source.id) ?? 0,
     session_id: asString(source.session_id) ?? '',
     review_status: asString(source.review_status) ?? 'pending_review',
-    permissions: parseContentReviewPermissions(source.permissions),
+    editorial_status:
+      asString(source.editorial_status) ?? editorial?.editorial_status ?? null,
+    editorial,
+    permissions: overlayPracticeFlowPermissions(
+      parseContentReviewPermissions(source.permissions),
+      source.permitted_actions,
+    ),
+    permitted_actions: permittedActions,
     values: parseMetadataValues(source.values),
     editable_fields: asStringArray(source.editable_fields),
     field_schema: parseFieldSchema(source.field_schema),
@@ -544,15 +581,15 @@ export function parsePracticeFlowResponse(value: unknown): PracticeFlowResponse 
     };
   }
 
-  const editorial = parseContentReviewEditorialSummary(source.editorial);
+  const editorial = overlayEditorialPermittedActions(
+    parseContentReviewEditorialSummary(source.editorial),
+    source.permitted_actions,
+  );
   const permittedActions =
     parsePracticeFlowPermittedActions(source.permitted_actions) ??
     editorial?.permitted_actions ??
     null;
-  const editorialWithActions =
-    editorial && permittedActions
-      ? { ...editorial, permitted_actions: permittedActions }
-      : editorial;
+  const editorialWithActions = editorial;
 
   return {
     id: asNumber(source.id) ?? 0,
@@ -636,6 +673,22 @@ export async function patchEditorialMetadata(
   });
 }
 
+export function parseMetadataSafetyImpactResponse(
+  payload: Record<string, unknown>,
+): MetadataSafetyImpactResponse {
+  return {
+    id: asNumber(payload.id) ?? 0,
+    session_id: asString(payload.session_id) ?? '',
+    permissions: parseContentReviewPermissions(payload.permissions),
+    current_safety_review_state: asString(payload.current_safety_review_state),
+    changed_material_fields: asStringArray(payload.changed_material_fields),
+    would_invalidate_safety_confirmation: payload.would_invalidate_safety_confirmation === true,
+    requires_safety_reconfirmation: payload.requires_safety_reconfirmation === true,
+    material_fields: asStringArray(payload.material_fields),
+    note_en: asString(payload.note_en),
+  };
+}
+
 export async function previewMetadataSafetyImpact(
   sessionId: number | string,
   body: Omit<MetadataPatchBody, 'expected_updated_at'> &
@@ -647,16 +700,7 @@ export async function previewMetadataSafetyImpact(
       `${BASE}/guided-sessions/${sessionId}/metadata/safety-impact/`,
       { method: 'POST', token: authToken, body },
     );
-    return {
-      id: asNumber(payload.id) ?? 0,
-      session_id: asString(payload.session_id) ?? '',
-      permissions: parseContentReviewPermissions(payload.permissions),
-      current_safety_review_state: asString(payload.current_safety_review_state),
-      changed_material_fields: asStringArray(payload.changed_material_fields),
-      would_invalidate_safety_confirmation: payload.would_invalidate_safety_confirmation === true,
-      material_fields: asStringArray(payload.material_fields),
-      note_en: asString(payload.note_en),
-    };
+    return parseMetadataSafetyImpactResponse(payload);
   });
 }
 

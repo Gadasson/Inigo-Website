@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { parseContentReviewPermissions } from '@/lib/api/studioContentReview';
 import {
   parseEditorialMetadataResponse,
+  parseMetadataSafetyImpactResponse,
   parsePracticeFlowResponse,
 } from '@/lib/api/studioContentReviewEditorial';
 import {
@@ -11,6 +12,8 @@ import {
   canEditPracticeFlow,
   formFromMetadataValues,
   metadataEditableForLifecycle,
+  metadataImpactRequiresExplicitSafetyConfirmation,
+  metadataPatchAfterExplicitSafetyConfirmation,
 } from '@/lib/studio/contentReviewMetadataEditor';
 import {
   buildPracticeFlowPatch,
@@ -70,7 +73,7 @@ describe('phase 3 permission gating', () => {
     assert.equal(canEditEditorialMetadata(editor), true);
     assert.equal(canEditPracticeFlow(editor), true);
     assert.equal(metadataEditableForLifecycle('pending_review'), true);
-    assert.equal(metadataEditableForLifecycle('offline'), false);
+    assert.equal(metadataEditableForLifecycle('offline'), true);
   });
 });
 
@@ -198,6 +201,28 @@ describe('phase 3 response parsers', () => {
     });
     assert.equal(metadata.values.title, 'Morning');
     assert.equal(metadata.concurrency.expected_updated_at, '2026-04-01T12:00:00+00:00');
+    assert.equal(metadata.permitted_actions, null);
+
+    const liveMetadata = parseEditorialMetadataResponse({
+      id: 1,
+      session_id: 'gs_1',
+      review_status: 'live',
+      permissions: {
+        can_review: true,
+        permitted_actions: { edit_editorial_metadata: true, edit_practice_flow: true },
+      },
+      permitted_actions: {
+        edit_editorial_metadata: true,
+        edit_practice_flow: true,
+        post_publication_editorial_edit: true,
+      },
+      values: { title: 'RAM', library_topic_codes: [], sub_category_codes: [], tags: [] },
+      concurrency: { expected_updated_at: '2026-04-01T12:00:00+00:00' },
+      safety: { safety_review_state: 'reviewed' },
+      readiness: { ready_to_publish: false },
+    });
+    assert.equal(liveMetadata.permitted_actions?.edit_editorial_metadata, true);
+    assert.equal(liveMetadata.permissions.permitted_actions.edit_editorial_metadata, true);
 
     const flow = parsePracticeFlowResponse({
       id: 1,
@@ -335,6 +360,64 @@ describe('phase 3 response parsers', () => {
     assert.equal(flow.readiness.publication?.technically_ready, true);
     assert.equal(flow.readiness.practice_flow_section?.state, 'ready');
     assert.equal(flow.values.flow_eligible, true);
+  });
+});
+
+describe('post-publication metadata safety confirmation', () => {
+  it('requires an explicit confirm dialog for live material edits', () => {
+    const pendingImpact = parseMetadataSafetyImpactResponse({
+      would_invalidate_safety_confirmation: true,
+      requires_safety_reconfirmation: false,
+      changed_material_fields: ['description'],
+    });
+    const liveImpact = parseMetadataSafetyImpactResponse({
+      would_invalidate_safety_confirmation: false,
+      requires_safety_reconfirmation: true,
+      changed_material_fields: ['description'],
+    });
+    assert.equal(metadataImpactRequiresExplicitSafetyConfirmation(pendingImpact), true);
+    assert.equal(metadataImpactRequiresExplicitSafetyConfirmation(liveImpact), true);
+    assert.equal(
+      metadataImpactRequiresExplicitSafetyConfirmation(
+        parseMetadataSafetyImpactResponse({
+          would_invalidate_safety_confirmation: false,
+          requires_safety_reconfirmation: false,
+        }),
+      ),
+      false,
+    );
+
+    const patch = {
+      description: 'Updated',
+      expected_updated_at: 'token',
+    };
+    assert.equal('confirm_safety' in patch, false);
+    assert.deepEqual(metadataPatchAfterExplicitSafetyConfirmation(patch, 'pending_review'), patch);
+    assert.deepEqual(metadataPatchAfterExplicitSafetyConfirmation(patch, 'live'), {
+      ...patch,
+      confirm_safety: true,
+    });
+    assert.deepEqual(metadataPatchAfterExplicitSafetyConfirmation(patch, 'offline'), {
+      ...patch,
+      confirm_safety: true,
+    });
+  });
+
+  it('never sends confirm_safety before the reviewer confirms', () => {
+    const metadata = readFileSync(
+      join(process.cwd(), 'src/components/studio/content-review/ContentReviewMetadataStep.tsx'),
+      'utf8',
+    );
+    const safety = readFileSync(
+      join(process.cwd(), 'src/components/studio/content-review/ContentReviewSafetyStep.tsx'),
+      'utf8',
+    );
+    assert.match(metadata, /metadataImpactRequiresExplicitSafetyConfirmation/);
+    assert.match(metadata, /metadataPatchAfterExplicitSafetyConfirmation/);
+    assert.doesNotMatch(metadata, /confirm_safety:\s*true/);
+    assert.match(safety, /if \(!canAssign \|\| !pendingOnly \|\| postPublication\) return/);
+    assert.match(safety, /profile_ids: selectedIds/);
+    assert.match(safety, /isSafetyReconfirmationRequired/);
   });
 });
 

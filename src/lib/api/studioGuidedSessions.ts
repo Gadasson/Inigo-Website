@@ -81,6 +81,7 @@ export type StudioGuidedSession = {
   status: string;
   description?: string;
   is_available?: boolean;
+  published_at?: string | null;
   difficulty?: string;
   category?: string;
   primary_category?: string;
@@ -266,6 +267,12 @@ export function parseStudioGuidedSession(value: unknown): StudioGuidedSession | 
     ownership_resolution: ownershipResolution,
     instructor: asString(value.instructor) ?? session.instructor,
     updated_at: asString(value.updated_at) ?? session.updated_at,
+    published_at:
+      value.published_at === null
+        ? null
+        : (asString(value.published_at) ?? session.published_at),
+    is_available:
+      value.is_available === true ? true : value.is_available === false ? false : session.is_available,
     can_reassign_instructor:
       value.can_reassign_instructor === true
         ? true

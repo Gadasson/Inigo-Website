@@ -146,33 +146,28 @@ describe('content review bootstrap access', () => {
 });
 
 describe('content review queue filters', () => {
-  it('defaults to the active editorial queue and preserves pagination params', () => {
+  it('defaults to requires attention and preserves pagination params', () => {
     const filters = parseContentReviewQueueSearchParams(new URLSearchParams());
-    assert.equal(filters.editorial_status, 'awaiting_review');
-    assert.equal(filters.review_status, '');
+    assert.equal(filters.management, 'requires_attention');
     assert.equal(filters.page, 1);
 
     const withFilters = parseContentReviewQueueSearchParams(
       new URLSearchParams({
-        editorial_status: 'live',
+        management: 'published',
         language: 'he',
         creator: 'noa',
         q: 'Morning',
         page: '2',
       }),
     );
-    assert.deepEqual(withFilters, {
-      editorial_status: 'live',
-      review_status: '',
-      language: 'he',
-      creator: 'noa',
-      q: 'Morning',
-      page: 2,
-    });
+    assert.equal(withFilters.management, 'published');
+    assert.equal(withFilters.language, 'he');
+    assert.equal(withFilters.creator, 'noa');
+    assert.equal(withFilters.q, 'Morning');
+    assert.equal(withFilters.page, 2);
 
     const api = toContentReviewQueueApiParams(withFilters);
-    assert.equal(api.editorial_status, 'live');
-    assert.equal(api.review_status, undefined);
+    assert.equal(api.management, 'published');
     assert.equal(api.language, 'he');
     assert.equal(api.creator, 'noa');
     assert.equal(api.q, 'Morning');
@@ -180,36 +175,71 @@ describe('content review queue filters', () => {
     assert.equal(api.page_size, 20);
 
     const href = contentReviewQueueHref(withFilters);
-    assert.match(href, /editorial_status=live/);
+    assert.match(href, /management=published/);
     assert.match(href, /language=he/);
     assert.match(href, /page=2/);
+    assert.match(href, /q=Morning/);
   });
 
-  it('omits both lifecycle filters for the default awaiting-review queue', () => {
+  it('sends instructor search through the main q field', () => {
+    const filters = parseContentReviewQueueSearchParams(
+      new URLSearchParams({ management: 'all', q: 'נועה' }),
+    );
+    assert.equal(filters.q, 'נועה');
+    assert.equal(toContentReviewQueueApiParams(filters).q, 'נועה');
+    assert.equal(toContentReviewQueueApiParams(filters).creator, undefined);
+  });
+
+  it('sends the default requires_attention management filter', () => {
     const api = toContentReviewQueueApiParams(parseContentReviewQueueSearchParams(new URLSearchParams()));
+    assert.equal(api.management, 'requires_attention');
     assert.equal(api.review_status, undefined);
     assert.equal(api.editorial_status, undefined);
-    assert.doesNotMatch(JSON.stringify(api), /pending_review/);
   });
 
-  it('rejects unknown review statuses back to the active editorial queue', () => {
+  it('covers every confirmed management filter', () => {
+    for (const management of [
+      'requires_attention',
+      'approved_awaiting_publication',
+      'published',
+      'offline',
+      'all',
+      'archived',
+    ]) {
+      const filters = parseContentReviewQueueSearchParams(new URLSearchParams({ management }));
+      assert.equal(filters.management, management);
+      assert.equal(toContentReviewQueueApiParams(filters).management, management);
+    }
+  });
+
+  it('rejects unknown review statuses back to requires attention', () => {
     const filters = parseContentReviewQueueSearchParams(
       new URLSearchParams({ review_status: 'available' }),
     );
-    assert.equal(filters.editorial_status, 'awaiting_review');
-    assert.equal(filters.review_status, '');
+    assert.equal(filters.management, 'requires_attention');
     assert.ok(CONTENT_REVIEW_STATUS_OPTIONS.includes('pending_review'));
   });
 
-  it('keeps application lifecycle filters such as offline', () => {
-    const filters = parseContentReviewQueueSearchParams(
+  it('maps legacy offline and published return paths onto management filters', () => {
+    const offline = parseContentReviewQueueSearchParams(
       new URLSearchParams({ review_status: 'offline' }),
     );
-    assert.equal(filters.review_status, 'offline');
-    assert.equal(filters.editorial_status, '');
-    const api = toContentReviewQueueApiParams(filters);
-    assert.equal(api.review_status, 'offline');
-    assert.equal(api.editorial_status, undefined);
+    assert.equal(offline.management, 'offline');
+    const published = parseContentReviewQueueSearchParams(
+      new URLSearchParams({ editorial_status: 'live', q: 'RAM' }),
+    );
+    assert.equal(published.management, 'published');
+    assert.equal(toContentReviewQueueApiParams(published).management, 'published');
+    assert.equal(toContentReviewQueueApiParams(published).q, 'RAM');
+  });
+
+  it('falls back to legacy queue params when management is unsupported', () => {
+    const published = parseContentReviewQueueSearchParams(
+      new URLSearchParams({ management: 'published' }),
+    );
+    const api = toContentReviewQueueApiParams(published, { legacy: true });
+    assert.equal(api.management, undefined);
+    assert.equal(api.editorial_status, 'live');
   });
 
   it('keeps returnTo inside the content review area', () => {
@@ -405,9 +435,12 @@ describe('content review helpers', () => {
     const he = JSON.parse(
       readFileSync(join(process.cwd(), 'messages/studio.he.json'), 'utf8'),
     ) as { create: Record<string, string>; contentReview: Record<string, unknown> };
-    assert.equal(en.create.contentReviewTitle, 'Content Review');
-    assert.equal(he.create.contentReviewTitle, 'אישור תוכן');
-    assert.equal(he.create.contentReviewDesc, 'בדיקה, עריכה ופרסום של תרגולים שהוגשו לאיניגו');
+    assert.equal(en.create.contentReviewTitle, 'Practice Management');
+    assert.equal(he.create.contentReviewTitle, 'ניהול תרגולים');
+    assert.equal(
+      he.create.contentReviewDesc,
+      'בדיקה של תרגולים שהוגשו, פרסום תרגולים שאושרו, וניהול תרגולים שפורסמו או שהוסרו מהאפליקציה.',
+    );
     assert.ok(en.contentReview.issues);
     assert.ok(he.contentReview.issues);
 

@@ -19,13 +19,17 @@ import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
 import StudioOverflowMenu from '@/components/studio/StudioOverflowMenu';
 import {
   buildContentReviewPublishBody,
+  approveContentReviewSession,
   fetchContentReviewHistory,
   fetchContentReviewSession,
+  overlayEditorialPermittedActions,
   parseContentReviewApiFailure,
   publishContentReviewSession,
   rejectContentReviewSession,
   requestContentReviewChanges,
+  restoreContentReviewSession,
   startContentReviewSession,
+  takeContentReviewSessionOffline,
   type ContentReviewIssue,
   type ContentReviewSessionDetail,
 } from '@/lib/api/studioContentReview';
@@ -49,9 +53,14 @@ import {
   assignedLastReviewerLabel,
   editorialStatusFromDetail,
   editorialStatusLabelKey,
+  hasApprovalLifecycleContract,
+  isPostPublicationReviewStatus,
   latestCreatorResponse,
   isBlankFeedback,
   lifecycleErrorMessageKey,
+  managementStatusPresentation,
+  reviewerCanApprove,
+  reviewerCanTakeOffline,
   shouldReconcileUncertainEditorialMutation,
 } from '@/lib/studio/contentReviewLifecycle';
 import { formatSessionDate } from '@/lib/studio/formatSessionDate';
@@ -150,6 +159,8 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
   const [pendingLifecycle, setPendingLifecycle] = useState<
     'start' | 'request' | 'reject' | null
   >(null);
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const [publicationStatePending, setPublicationStatePending] = useState(false);
   const publicationRefreshGeneration = useRef(0);
 
@@ -223,6 +234,8 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
     setRequestOpen(false);
     setRejectOpen(false);
     setRejectConfirmed(false);
+    setOfflineOpen(false);
+    setRestoreOpen(false);
     setNoteDraft('');
     setCreatorResponse(null);
     lifecycleLock.current = false;
@@ -241,11 +254,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
         const payload = await fetchContentReviewSession(sessionId, token);
         if (cancelled) return;
         setDetail(payload);
-        setConcurrencyToken(
-          payload.publication.concurrency?.expected_updated_at ||
-            payload.publication.updated_at ||
-            '',
-        );
+        setConcurrencyToken(payload.publication.concurrency?.expected_updated_at || '');
       } catch (err) {
         if (cancelled) return;
         const failure = parseContentReviewApiFailure(err);
@@ -412,6 +421,14 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
             updated_at: payload.concurrency.expected_updated_at,
           },
           permissions: payload.permissions,
+          editorial_status:
+            payload.editorial_status ??
+            payload.editorial?.editorial_status ??
+            current.editorial_status,
+          editorial: overlayEditorialPermittedActions(
+            payload.editorial ?? current.editorial,
+            payload.permitted_actions,
+          ),
         };
       });
       void refreshPublicationState().catch(() => {
@@ -487,11 +504,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
     (payload: ContentReviewSessionDetail) => {
       publicationRefreshGeneration.current += 1;
       setDetail(payload);
-      setConcurrencyToken(
-        payload.publication.concurrency?.expected_updated_at ||
-          payload.publication.updated_at ||
-          '',
-      );
+      setConcurrencyToken(payload.publication.concurrency?.expected_updated_at || '');
       setConfirmed(false);
       setPublicationStatePending(false);
       setHistoryReloadKey((value) => value + 1);
@@ -510,8 +523,17 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
       if (
         shouldReconcileUncertainEditorialMutation(err) ||
         failure.code === 'stale_session_revision' ||
+        failure.code === 'safety_guidance_changed' ||
         failure.code === 'lifecycle_not_eligible' ||
-        failure.code === 'already_rejected'
+        failure.code === 'already_rejected' ||
+        failure.code === 'already_published' ||
+        failure.code === 'approval_required' ||
+        failure.code === 'approval_stale' ||
+        failure.code === 'not_previously_published' ||
+        failure.code === 'flow_reconfirmation_required' ||
+        failure.code === 'publication_prerequisites_missing' ||
+        failure.code === 'safety_review_incomplete' ||
+        failure.code === 'flow_decision_invalid'
       ) {
         try {
           const refreshed = await refreshPublicationState();
@@ -538,7 +560,6 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
       const expected =
         concurrencyToken ||
         detail.publication.concurrency?.expected_updated_at ||
-        detail.publication.updated_at ||
         '';
       lifecycleLock.current = true;
       setLifecycleBusy(true);
@@ -601,6 +622,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
     const gate = buildPublishGate({
       contract,
       permissions: detail.permissions,
+      editorial: detail.editorial,
       confirmed,
       workspace: workspaceState,
       publishing,
@@ -680,7 +702,10 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
         failure.code === 'flow_decision_invalid' ||
         failure.code === 'safety_review_incomplete' ||
         failure.code === 'lifecycle_not_eligible' ||
-        failure.code === 'lifecycle_ambiguous'
+        failure.code === 'lifecycle_ambiguous' ||
+        failure.code === 'approval_required' ||
+        failure.code === 'approval_stale' ||
+        failure.code === 'flow_reconfirmation_required'
       ) {
         try {
           await refreshPublicationState();
@@ -700,6 +725,130 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
     refreshPublicationState,
     t,
     workspaceState,
+  ]);
+
+  const sessionConcurrencyToken = useCallback(() => {
+    if (!detail) return '';
+    return (
+      concurrencyToken ||
+      detail.publication.concurrency?.expected_updated_at ||
+      ''
+    );
+  }, [concurrencyToken, detail]);
+
+  const handleApproveWithoutPublishing = useCallback(async () => {
+    if (!detail || lifecycleLock.current) return;
+    if (anyDirty) {
+      setLeaveOpen(true);
+      return;
+    }
+    const expected = sessionConcurrencyToken();
+    if (!expected || !reviewerCanApprove(detail.editorial)) return;
+    lifecycleLock.current = true;
+    setLifecycleBusy(true);
+    setLifecycleError(null);
+    try {
+      const token = await getIdToken();
+      const payload = await approveContentReviewSession(
+        detail.id,
+        { expected_updated_at: expected },
+        token,
+      );
+      applyLifecycleDetail(payload);
+      setLifecycleMessage(t('lifecycle.approveSuccess'));
+    } catch (err) {
+      await reconcileLifecycleFailure(err);
+    } finally {
+      lifecycleLock.current = false;
+      setLifecycleBusy(false);
+    }
+  }, [
+    anyDirty,
+    applyLifecycleDetail,
+    detail,
+    getIdToken,
+    reconcileLifecycleFailure,
+    sessionConcurrencyToken,
+    t,
+  ]);
+
+  const handleTakeOffline = useCallback(async () => {
+    if (!detail || lifecycleLock.current) return;
+    if (anyDirty) {
+      setLeaveOpen(true);
+      return;
+    }
+    const expected = sessionConcurrencyToken();
+    if (!expected || !reviewerCanTakeOffline(detail.editorial)) return;
+    lifecycleLock.current = true;
+    setLifecycleBusy(true);
+    setLifecycleError(null);
+    try {
+      const token = await getIdToken();
+      const payload = await takeContentReviewSessionOffline(
+        detail.id,
+        { expected_updated_at: expected },
+        token,
+      );
+      applyLifecycleDetail(payload);
+      setOfflineOpen(false);
+      setLifecycleMessage(t('lifecycle.offlineSuccess'));
+    } catch (err) {
+      await reconcileLifecycleFailure(err);
+    } finally {
+      lifecycleLock.current = false;
+      setLifecycleBusy(false);
+    }
+  }, [
+    anyDirty,
+    applyLifecycleDetail,
+    detail,
+    getIdToken,
+    reconcileLifecycleFailure,
+    sessionConcurrencyToken,
+    t,
+  ]);
+
+  const handleRestore = useCallback(async () => {
+    if (!detail || publishingLock.current) return;
+    const contract = publicationContractFromDetail(detail);
+    const tokens = publicationTokens(contract);
+    if (!tokens) return;
+    publishingLock.current = true;
+    setPublishing(true);
+    setPublishError(null);
+    try {
+      const token = await getIdToken();
+      const payload = await restoreContentReviewSession(
+        detail.id,
+        buildContentReviewPublishBody(tokens),
+        token,
+      );
+      applyLifecycleDetail(payload);
+      setRestoreOpen(false);
+      setLifecycleMessage(t('restore.success'));
+    } catch (err) {
+      const failure = parseContentReviewApiFailure(err);
+      setPublishError(
+        failure.code
+          ? t(publicationErrorMessageKey(failure.code) as never)
+          : failure.detail,
+      );
+      try {
+        await refreshPublicationState();
+      } catch {
+        // Keep the consumed error if reload fails. Never retry the mutation.
+      }
+    } finally {
+      publishingLock.current = false;
+      setPublishing(false);
+    }
+  }, [
+    applyLifecycleDetail,
+    detail,
+    getIdToken,
+    refreshPublicationState,
+    t,
   ]);
 
   const title = detail?.creator_metadata.title?.trim() || t('untitled');
@@ -771,6 +920,16 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
         workspace={workspaceState}
         onConfirmChange={setConfirmed}
         onPublish={() => void handlePublish()}
+        onApprove={() => void handleApproveWithoutPublishing()}
+        onTakeOffline={() => {
+          setLifecycleError(null);
+          setOfflineOpen(true);
+        }}
+        onRestore={() => {
+          setPublishError(null);
+          setRestoreOpen(true);
+        }}
+        lifecycleBusy={lifecycleBusy}
         onNavigate={requestStepChange}
         onRefresh={() => {
           setConfirmed(false);
@@ -784,7 +943,9 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
     confirmed,
     detail,
     duration,
+    handleApproveWithoutPublishing,
     handlePublish,
+    lifecycleBusy,
     practiceLead,
     publishError,
     publishIssues,
@@ -885,31 +1046,40 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
             </p>
           </div>
           <div className="studio-cr-workspace__header-actions">
-            <span
-              className={`studio-dd-badge ${
-                editorialStatusFromDetail(detail) === 'resubmitted'
-                  ? 'studio-dd-badge--resubmitted'
-                  : editorialStatusFromDetail(detail) === 'changes_requested'
-                    ? 'studio-dd-badge--returned'
-                    : editorialStatusFromDetail(detail) === 'rejected'
-                      ? 'studio-dd-badge--rejected'
-                      : detail.review_status === 'pending_review' ||
-                          editorialStatusFromDetail(detail) === 'pending_review' ||
-                          editorialStatusFromDetail(detail) === 'in_review'
-                        ? 'studio-dd-badge--draft'
-                        : detail.review_status === 'live'
-                          ? 'studio-dd-badge--published'
-                          : 'studio-dd-badge--empty'
-              }`}
-            >
-              {editorialStatusFromDetail(detail)
-                ? t(editorialStatusLabelKey(editorialStatusFromDetail(detail)) as never)
-                : t(reviewStatusLabelKey(detail.review_status))}
-            </span>
+            {(() => {
+              const presentation = managementStatusPresentation({
+                editorialStatus: editorialStatusFromDetail(detail),
+                reviewStatus: detail.review_status,
+              });
+              return (
+                <span
+                  className={`studio-dd-badge ${
+                    presentation.primaryTone === 'resubmitted'
+                      ? 'studio-dd-badge--resubmitted'
+                      : presentation.primaryTone === 'changes_requested'
+                        ? 'studio-dd-badge--returned'
+                        : presentation.primaryTone === 'rejected'
+                          ? 'studio-dd-badge--rejected'
+                          : presentation.primaryTone === 'pending_review' ||
+                              presentation.primaryTone === 'in_review'
+                            ? 'studio-dd-badge--draft'
+                            : presentation.primaryTone === 'live' ||
+                                presentation.primaryTone === 'approved'
+                              ? 'studio-dd-badge--published'
+                              : presentation.primaryTone === 'offline' ||
+                                  presentation.primaryTone === 'archived'
+                                ? 'studio-dd-badge--archived'
+                                : 'studio-dd-badge--empty'
+                  }`}
+                >
+                  {t(presentation.primaryKey as never)}
+                </span>
+              );
+            })()}
             <StudioOverflowMenu
               label={t('lifecycle.moreActions')}
-              items={
-                canRejectSession(detail.permissions, detail.editorial)
+              items={[
+                ...(canRejectSession(detail.permissions, detail.editorial)
                   ? [
                       {
                         id: 'reject',
@@ -921,11 +1091,29 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
                         },
                       },
                     ]
-                  : []
-              }
+                  : []),
+                ...(reviewerCanTakeOffline(detail.editorial)
+                  ? [
+                      {
+                        id: 'offline',
+                        label: t('lifecycle.takeOffline'),
+                        onSelect: () => {
+                          setLifecycleError(null);
+                          setOfflineOpen(true);
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
             />
           </div>
         </header>
+
+        {isPostPublicationReviewStatus(detail.review_status) ? (
+          <p className="studio-cr-live-note" role="status">
+            {detail.review_status === 'offline' ? t('offlineEditNote') : t('liveEditNote')}
+          </p>
+        ) : null}
 
         <section className="studio-cr-lifecycle" aria-label={t('lifecycle.aria')}>
           <dl className="studio-cr-meta">
@@ -936,6 +1124,10 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
                   ? t(editorialStatusLabelKey(editorialStatusFromDetail(detail)) as never)
                   : t(reviewStatusLabelKey(detail.review_status))
               }
+            />
+            <MetaRow
+              label={t('fields.reviewStatus')}
+              value={t(reviewStatusLabelKey(detail.review_status))}
             />
             {detail.editorial?.review_round ? (
               <MetaRow
@@ -967,7 +1159,8 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
             </div>
           ) : null}
           <div className="studio-cr-lifecycle__actions">
-            {canStartReview(detail.permissions, detail.editorial) ? (
+            {canStartReview(detail.permissions, detail.editorial) &&
+            !hasApprovalLifecycleContract(detail.editorial) ? (
               <button
                 type="button"
                 className="studio-confirm-dialog__btn--secondary"
@@ -1027,6 +1220,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
                 sessionId={detail.id}
                 reviewStatus={detail.review_status}
                 editorialStatus={editorialStatusFromDetail(detail)}
+                editorial={detail.editorial}
                 concurrencyToken={concurrencyToken}
                 onConcurrencyToken={setConcurrencyToken}
                 onSaved={applyMetadataSaved}
@@ -1040,6 +1234,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
                 sessionId={detail.id}
                 reviewStatus={detail.review_status}
                 editorialStatus={editorialStatusFromDetail(detail)}
+                editorial={detail.editorial}
                 initialAssignments={detail.safety.assignments}
                 initialSafetyState={detail.safety.safety_review_state}
                 initialReviewedAt={detail.safety.safety_reviewed_at}
@@ -1056,6 +1251,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
                 sessionId={detail.id}
                 reviewStatus={detail.review_status}
                 editorialStatus={editorialStatusFromDetail(detail)}
+                editorial={detail.editorial}
                 flowReconfirmationRequired={
                   detail.editorial?.flow_reconfirmation_required === true
                 }
@@ -1159,6 +1355,36 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
           setRejectConfirmed(false);
         }}
         onConfirm={() => void runLifecycleAction('reject')}
+      />
+
+      <StudioConfirmDialog
+        open={offlineOpen}
+        title={t('lifecycle.offlineTitle')}
+        message={t('lifecycle.offlineBody')}
+        cancelLabel={t('lifecycle.cancel')}
+        confirmLabel={lifecycleBusy ? t('lifecycle.saving') : t('lifecycle.takeOffline')}
+        confirmBusy={lifecycleBusy}
+        confirmBusyLabel={t('lifecycle.saving')}
+        onCancel={() => {
+          if (lifecycleBusy) return;
+          setOfflineOpen(false);
+        }}
+        onConfirm={() => void handleTakeOffline()}
+      />
+
+      <StudioConfirmDialog
+        open={restoreOpen}
+        title={t('restore.confirmTitle')}
+        message={publishError ? `${t('restore.confirmBody')} ${publishError}` : t('restore.confirmBody')}
+        cancelLabel={t('lifecycle.cancel')}
+        confirmLabel={publishing ? t('restore.restoring') : t('restore.cta')}
+        confirmBusy={publishing}
+        confirmBusyLabel={t('restore.restoring')}
+        onCancel={() => {
+          if (publishing) return;
+          setRestoreOpen(false);
+        }}
+        onConfirm={() => void handleRestore()}
       />
     </main>
   );

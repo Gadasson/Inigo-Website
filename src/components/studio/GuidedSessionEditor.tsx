@@ -114,6 +114,7 @@ const STATUS_PHASE_KEYS = {
   draft: 'draft',
   awaiting_approval: 'awaitingApproval',
   live: 'live',
+  offline: 'offline',
   archived: 'archived',
 } as const;
 
@@ -542,14 +543,23 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   }, [form, baseline, isReady, saveMode, sessionId, getIdToken, t, taxonomy, session, refresh]);
 
   const sessionPhase = studioSessionPhase(
-    session ? { status: session.status, is_available: session.is_available } : { status },
+    session
+      ? {
+          status: session.status,
+          is_available: session.is_available,
+          published_at: session.published_at,
+        }
+      : { status },
   );
   const editorialStatus = creatorSessionEditorialStatus(session);
-  const statusLabel = editorialStatus
-    ? tReview(editorialStatusLabelKey(editorialStatus) as never)
-    : sessionPhase === 'unknown'
-      ? status
-      : ts(STATUS_PHASE_KEYS[sessionPhase]);
+  const statusLabel =
+    sessionPhase === 'offline'
+      ? ts('offline')
+      : editorialStatus
+        ? tReview(editorialStatusLabelKey(editorialStatus) as never)
+        : sessionPhase === 'unknown'
+          ? status
+          : ts(STATUS_PHASE_KEYS[sessionPhase]);
 
   const sessionTimestampDisplay = useMemo(() => {
     if (!session) return null;

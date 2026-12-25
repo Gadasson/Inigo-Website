@@ -167,6 +167,38 @@ export function parseStudioAiAccess(payload: unknown): StudioAiAccess {
   };
 }
 
+export function studioAiAccessKey(access: StudioAiAccess): string {
+  return [
+    access.available ? '1' : '0',
+    access.enabled ? '1' : '0',
+    access.canUse ? '1' : '0',
+    access.permittedDomains.join(','),
+    access.availableActions.daily_discovery.join(','),
+    access.availableActions.daily_quotes.join(','),
+  ].join('|');
+}
+
+export function studioAiAccessEqual(
+  left: StudioAiAccess | null | undefined,
+  right: StudioAiAccess | null | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.available === right.available &&
+    left.enabled === right.enabled &&
+    left.canUse === right.canUse &&
+    sameStringList(left.permittedDomains, right.permittedDomains) &&
+    sameStringList(left.availableActions.daily_discovery, right.availableActions.daily_discovery) &&
+    sameStringList(left.availableActions.daily_quotes, right.availableActions.daily_quotes)
+  );
+}
+
+function sameStringList(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((value, index) => value === right[index]);
+}
+
 export function studioAiAccessAllowsDomain(
   access: StudioAiAccess | null | undefined,
   domain: StudioAiDomain,

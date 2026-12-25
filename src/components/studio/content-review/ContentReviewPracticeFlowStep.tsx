@@ -28,15 +28,16 @@ import {
   type PracticeFlowEditorForm,
 } from '@/lib/studio/contentReviewPracticeFlowEditor';
 import {
-  canEditPracticeFlow,
-  metadataEditableForLifecycle,
-} from '@/lib/studio/contentReviewMetadataEditor';
+  reviewerCanEditPracticeFlow,
+  type ContentReviewEditorialSummary,
+} from '@/lib/studio/contentReviewLifecycle';
 import { localizePrimaryCategoryLabel } from '@/lib/studio/guidedSessionTaxonomyLabels';
 
 type Props = {
   sessionId: number | string;
   reviewStatus: ContentReviewStatus;
   editorialStatus?: string | null;
+  editorial?: ContentReviewEditorialSummary | null;
   flowReconfirmationRequired?: boolean;
   concurrencyToken: string;
   onConcurrencyToken: (token: string) => void;
@@ -50,6 +51,7 @@ export default function ContentReviewPracticeFlowStep({
   sessionId,
   reviewStatus,
   editorialStatus,
+  editorial = null,
   flowReconfirmationRequired = false,
   concurrencyToken,
   onConcurrencyToken,
@@ -74,9 +76,12 @@ export default function ContentReviewPracticeFlowStep({
   const [candidates, setCandidates] = useState<NextSessionCandidate[]>([]);
   const [searching, setSearching] = useState(false);
 
-  const canEdit =
-    canEditPracticeFlow(server?.permissions) &&
-    metadataEditableForLifecycle(reviewStatus, editorialStatus);
+  const canEdit = reviewerCanEditPracticeFlow({
+    permissions: server?.permissions,
+    editorial: server?.editorial ?? editorial,
+    reviewStatus,
+    editorialStatus,
+  });
   const dirty = Boolean(form && baseline && !practiceFlowFormsEqual(form, baseline));
   const missing = form ? missingSuitableScoringFields(form) : [];
   const suitable = form?.decision === 'suitable';
@@ -257,9 +262,11 @@ export default function ContentReviewPracticeFlowStep({
       <h2 className="studio-cr-step__title">{t('steps.practice')}</h2>
       <p className="studio-cr-step__lede">{t('practiceFlow.lede')}</p>
 
-      {!metadataEditableForLifecycle(reviewStatus, editorialStatus) ? (
+      {!canEdit ? (
         <p className="studio-form__error" role="alert">
-          {t('practiceFlow.lifecycleBlocked')}
+          {reviewStatus === 'live' || reviewStatus === 'offline'
+            ? t('practiceFlow.liveReadOnly')
+            : t('practiceFlow.lifecycleBlocked')}
         </p>
       ) : null}
       {flowReconfirmationRequired ? (
@@ -277,7 +284,7 @@ export default function ContentReviewPracticeFlowStep({
           ) : null}
         </div>
       ) : null}
-      {!canEditPracticeFlow(server?.permissions) ? (
+      {!canEdit ? (
         <p className="studio-cr-phase-note">{t('practiceFlow.readOnlyPerm')}</p>
       ) : null}
 

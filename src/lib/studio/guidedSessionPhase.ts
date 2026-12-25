@@ -7,18 +7,22 @@ export type StudioSessionPhase =
   | 'draft'
   | 'awaiting_approval'
   | 'live'
+  | 'offline'
   | 'archived'
   | 'unknown';
 
 export function studioSessionPhase(session: {
   status?: string | null;
   is_available?: boolean | null;
+  published_at?: string | null;
 } | null | undefined): StudioSessionPhase {
   const status = session?.status;
   if (status === 'draft') return 'draft';
   if (status === 'archived') return 'archived';
   if (status === 'available') {
-    return session?.is_available ? 'live' : 'awaiting_approval';
+    if (session?.is_available) return 'live';
+    if (session?.published_at) return 'offline';
+    return 'awaiting_approval';
   }
   return 'unknown';
 }

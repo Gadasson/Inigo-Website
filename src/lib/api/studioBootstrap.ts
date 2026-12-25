@@ -150,6 +150,78 @@ export function emptyContentReviewAccess(): ContentReviewStudioAccess {
   return { ...EMPTY_CONTENT_REVIEW_ACCESS };
 }
 
+function sameStringList(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((value, index) => value === right[index]);
+}
+
+function sameListScopes(
+  left: GuidedSessionOnBehalfAccess['listScopes'],
+  right: GuidedSessionOnBehalfAccess['listScopes'],
+): boolean {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if (left[key as keyof typeof left] !== right[key as keyof typeof right]) return false;
+  }
+  return true;
+}
+
+function studioAiAccessFieldsEqual(left: StudioAiAccess, right: StudioAiAccess): boolean {
+  return (
+    left.available === right.available &&
+    left.enabled === right.enabled &&
+    left.canUse === right.canUse &&
+    sameStringList(left.permittedDomains, right.permittedDomains) &&
+    sameStringList(left.availableActions.daily_discovery, right.availableActions.daily_discovery) &&
+    sameStringList(left.availableActions.daily_quotes, right.availableActions.daily_quotes)
+  );
+}
+
+/**
+ * True when two parsed Studio access snapshots describe the same grant.
+ * Used to keep the previous object when a background bootstrap returns the
+ * same permissions, so list and assistant effects do not refetch on identity.
+ */
+export function parsedStudioAccessEqual(
+  left: ParsedStudioAccess | null | undefined,
+  right: ParsedStudioAccess | null | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.contract === right.contract &&
+    left.enabled === right.enabled &&
+    left.capabilities.guided_sessions === right.capabilities.guided_sessions &&
+    left.capabilities.challenges === right.capabilities.challenges &&
+    left.capabilities.recipes === right.capabilities.recipes &&
+    left.publishingLimits.creator_publish_cooldown_hours ===
+      right.publishingLimits.creator_publish_cooldown_hours &&
+    left.publishingLimits.creator_max_live_guided_sessions ===
+      right.publishingLimits.creator_max_live_guided_sessions &&
+    left.dailyDiscovery.can_edit === right.dailyDiscovery.can_edit &&
+    left.dailyDiscovery.can_publish === right.dailyDiscovery.can_publish &&
+    left.dailyQuotes.can_edit === right.dailyQuotes.can_edit &&
+    left.dailyQuotes.can_publish === right.dailyQuotes.can_publish &&
+    left.contentReview.can_review === right.contentReview.can_review &&
+    left.contentReview.can_publish === right.contentReview.can_publish &&
+    left.contentReview.can_confirm_safety === right.contentReview.can_confirm_safety &&
+    left.contentReview.can_approve_safety_profiles ===
+      right.contentReview.can_approve_safety_profiles &&
+    left.contentReview.can_edit_safety_drafts === right.contentReview.can_edit_safety_drafts &&
+    studioAiAccessFieldsEqual(left.ai, right.ai) &&
+    left.guidedSessionOnBehalf.canCreate === right.guidedSessionOnBehalf.canCreate &&
+    left.guidedSessionOnBehalf.canCreateSelf === right.guidedSessionOnBehalf.canCreateSelf &&
+    left.guidedSessionOnBehalf.canReassignInstructor ===
+      right.guidedSessionOnBehalf.canReassignInstructor &&
+    left.guidedSessionOnBehalf.instructorSearchPath ===
+      right.guidedSessionOnBehalf.instructorSearchPath &&
+    left.guidedSessionOnBehalf.listScopeParam === right.guidedSessionOnBehalf.listScopeParam &&
+    left.guidedSessionOnBehalf.platformDisplayName ===
+      right.guidedSessionOnBehalf.platformDisplayName &&
+    sameListScopes(left.guidedSessionOnBehalf.listScopes, right.guidedSessionOnBehalf.listScopes)
+  );
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

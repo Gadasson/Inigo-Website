@@ -70,9 +70,11 @@ export default function GuidedSessionPreviewSection({ session, form }: Props) {
         ? ts('awaitingApproval')
         : phase === 'live'
           ? ts('live')
-          : phase === 'archived'
-            ? ts('archived')
-            : session.status;
+          : phase === 'offline'
+            ? ts('offline')
+            : phase === 'archived'
+              ? ts('archived')
+              : session.status;
 
   const metaParts = [
     guidedSessionDurationDisplayLabel(session, form),

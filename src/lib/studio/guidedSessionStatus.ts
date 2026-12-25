@@ -30,12 +30,14 @@ export function matchesStatusFilter(
 export function guidedSessionStatusLabel(
   status: string,
   isAvailable?: boolean,
+  publishedAt?: string | null,
 ): string {
   switch (status) {
     case 'draft':
       return 'Draft';
     case 'available':
       if (isAvailable === true) return 'Live';
+      if (isAvailable === false && publishedAt) return 'Previously published · offline';
       if (isAvailable === false) return 'Awaiting review';
       return 'Published';
     case 'archived':

@@ -4365,6 +4365,28 @@ section.studio-dd-option {
   font-size: 0.92rem;
 }
 
+.studio-cr-queue__tabs {
+  margin: 0 0 0.85rem;
+}
+
+.studio-cr-filters__archived {
+  min-width: 10rem;
+}
+
+.studio-cr-live-note {
+  margin: 0.85rem 0 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.75rem;
+  background: rgba(var(--inigo-accent-rgb), 0.1);
+  color: var(--inigo-charcoal);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.studio-library-search {
+  margin: 0 0 0.75rem;
+}
+
 .studio-cr-workspace__header {
   display: flex;
   flex-wrap: wrap;

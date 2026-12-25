@@ -29,6 +29,11 @@ export const CONTENT_REVIEW_PUBLICATION_ERROR_CODES = [
   'already_published',
   'stale_session_revision',
   'safety_guidance_changed',
+  'approval_required',
+  'approval_stale',
+  'not_previously_published',
+  'flow_reconfirmation_required',
+  'safety_reconfirmation_required',
 ] as const;
 
 export type ContentReviewPublicationErrorCode =
@@ -57,6 +62,8 @@ export const CONTENT_REVIEW_PUBLICATION_BLOCKER_CODES = [
   'still_draft',
   'not_pending_publication',
   'flow_reconfirmation_required',
+  'approval_required',
+  'approval_stale',
 ] as const;
 
 export type ContentReviewUnsavedSection = 'details' | 'practice' | 'safety';
@@ -139,11 +146,29 @@ export function publicationTokens(
 export function canPublishFromPermissions(
   permissions: ContentReviewPermissions | null | undefined,
   contract: ContentReviewPublicationContract | null | undefined,
+  editorial?: {
+    permitted_actions?: {
+      publish?: boolean;
+      approve_and_publish?: boolean;
+      publish_approved?: boolean;
+    };
+    approval_current?: boolean | null;
+  } | null,
 ): boolean {
+  if (contract?.permitted !== true) return false;
+  const lifecycleAware =
+    typeof editorial?.approval_current === 'boolean' ||
+    typeof editorial?.permitted_actions?.approve_and_publish === 'boolean' ||
+    typeof editorial?.permitted_actions?.publish_approved === 'boolean';
+  if (lifecycleAware) {
+    return (
+      editorial?.permitted_actions?.publish === true ||
+      editorial?.permitted_actions?.approve_and_publish === true ||
+      editorial?.permitted_actions?.publish_approved === true
+    );
+  }
   return (
-    permissions?.can_publish === true &&
-    permissions.permitted_actions.publish === true &&
-    contract?.permitted === true
+    permissions?.can_publish === true && permissions.permitted_actions.publish === true
   );
 }
 
@@ -177,13 +202,25 @@ export function hasUnresolvedPublicationWork(
 export function buildPublishGate(options: {
   contract: ContentReviewPublicationContract | null | undefined;
   permissions: ContentReviewPermissions | null | undefined;
+  editorial?: {
+    permitted_actions?: {
+      publish?: boolean;
+      approve_and_publish?: boolean;
+      publish_approved?: boolean;
+    };
+    approval_current?: boolean | null;
+  } | null;
   confirmed: boolean;
   workspace: ContentReviewPublicationWorkspaceState;
   publishing: boolean;
 }): ContentReviewPublishGate {
   const supported = hasPhase4APublicationContract(options.contract);
   const canPublishNow = options.contract?.can_publish_now === true;
-  const permitted = canPublishFromPermissions(options.permissions, options.contract);
+  const permitted = canPublishFromPermissions(
+    options.permissions,
+    options.contract,
+    options.editorial,
+  );
   const tokensPresent = publicationTokens(options.contract) != null;
   const unresolvedWork = hasUnresolvedPublicationWork(options.workspace);
   const statePending = options.workspace.publicationStatePending === true;
@@ -249,7 +286,6 @@ export function isAlreadyLiveSession(detail: ContentReviewSessionDetail): boolea
   return (
     detail.review_status === 'live' ||
     detail.publication.is_available === true ||
-    Boolean(detail.publication.approval) ||
     detail.publication.blocking_reasons.some((reason) => reason.code === 'already_published')
   );
 }
@@ -336,6 +372,9 @@ export function stepForPublicationReason(
     case 'flow_decision_invalid':
     case 'flow_reconfirmation_required':
       return 'practice';
+    case 'approval_stale':
+    case 'approval_required':
+      return 'summary';
     default:
       return 'summary';
   }

@@ -93,7 +93,58 @@ function mergePermissions(
       publish: payload.permitted_actions.publish,
       add_note: payload.permitted_actions.add_note,
       edit_editorial_metadata: payload.permitted_actions.edit_editorial_metadata,
+      edit_practice_flow:
+        payload.permitted_actions.edit_practice_flow ?? next.permitted_actions.edit_practice_flow,
+      assign_safety_profiles:
+        payload.permitted_actions.assign_safety_profiles ??
+        next.permitted_actions.assign_safety_profiles,
+      confirm_safety_review:
+        payload.permitted_actions.confirm_safety_review ??
+        next.permitted_actions.confirm_safety_review,
     },
+  };
+}
+
+function mergeEditorialActions(
+  editorial: ContentReviewSessionDetail['editorial'],
+  payload: PracticeFlowResponse,
+): ContentReviewSessionDetail['editorial'] {
+  if (!editorial || !payload.permitted_actions) return editorial;
+  return {
+    ...editorial,
+    permitted_actions: {
+      ...editorial.permitted_actions,
+      start_review: payload.permitted_actions.start_review,
+      request_changes: payload.permitted_actions.request_changes,
+      reject: payload.permitted_actions.reject,
+      publish: payload.permitted_actions.publish,
+      add_note: payload.permitted_actions.add_note,
+      edit_editorial_metadata: payload.permitted_actions.edit_editorial_metadata,
+      edit_practice_flow:
+        payload.permitted_actions.edit_practice_flow ?? editorial.permitted_actions.edit_practice_flow,
+      assign_safety_profiles:
+        payload.permitted_actions.assign_safety_profiles ??
+        editorial.permitted_actions.assign_safety_profiles,
+      confirm_safety_review:
+        payload.permitted_actions.confirm_safety_review ??
+        editorial.permitted_actions.confirm_safety_review,
+      post_publication_editorial_edit:
+        payload.permitted_actions.post_publication_editorial_edit ??
+        editorial.permitted_actions.post_publication_editorial_edit,
+      restore_to_app:
+        payload.permitted_actions.restore_to_app ?? editorial.permitted_actions.restore_to_app,
+      approve: payload.permitted_actions.approve ?? editorial.permitted_actions.approve,
+      approve_and_publish:
+        payload.permitted_actions.approve_and_publish ??
+        editorial.permitted_actions.approve_and_publish,
+      publish_approved:
+        payload.permitted_actions.publish_approved ?? editorial.permitted_actions.publish_approved,
+      take_offline:
+        payload.permitted_actions.take_offline ?? editorial.permitted_actions.take_offline,
+      restore: payload.permitted_actions.restore ?? editorial.permitted_actions.restore,
+    },
+    approval_current:
+      payload.editorial?.approval_current ?? editorial.approval_current,
   };
 }
 
@@ -139,7 +190,7 @@ export function mergePracticeFlowSavedDetail(
     ...current,
     review_status: payload.review_status || current.review_status,
     editorial_status: nextEditorialStatus,
-    editorial: nextEditorial,
+    editorial: mergeEditorialActions(nextEditorial, payload),
     permissions: mergePermissions(current.permissions, payload),
     practice_flow: {
       ...current.practice_flow,

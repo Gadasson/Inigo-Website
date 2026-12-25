@@ -1,8 +1,10 @@
 import { studioFetch } from '@/lib/api/studioApiClient';
 import {
+  overlayEditorialPermittedActions,
   parseContentReviewPermissions,
   parseContentReviewReadiness,
   parseContentReviewSafety,
+  type ContentReviewEditorialSummary,
   type ContentReviewPermissions,
   type ContentReviewReadinessReport,
   type ContentReviewSafety,
@@ -115,6 +117,7 @@ export type SessionSafetyResponse = {
   session_id: string;
   review_status: ContentReviewStatus;
   permissions: ContentReviewPermissions;
+  permitted_actions: ContentReviewEditorialSummary['permitted_actions'] | null;
   safety_review_state: string | null;
   safety_reviewed_at: string | null;
   safety_reviewed_by_id: number | null;
@@ -380,6 +383,8 @@ export function parseSessionSafetyResponse(payload: Record<string, unknown>): Se
     session_id: asString(payload.session_id) ?? '',
     review_status: asString(payload.review_status) ?? 'pending_review',
     permissions: parseContentReviewPermissions(payload.permissions),
+    permitted_actions:
+      overlayEditorialPermittedActions(null, payload.permitted_actions)?.permitted_actions ?? null,
     safety_review_state: safety.safety_review_state,
     safety_reviewed_at: safety.safety_reviewed_at,
     safety_reviewed_by_id: safety.safety_reviewed_by_id,

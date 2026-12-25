@@ -7,7 +7,11 @@ import GuidedSessionDurationField from '@/components/studio/GuidedSessionDuratio
 import GuidedSessionLibraryTopicsField from '@/components/studio/GuidedSessionLibraryTopicsField';
 import GuidedSessionTimeSuitabilityField from '@/components/studio/GuidedSessionTimeSuitabilityField';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
-import { parseContentReviewApiFailure, type ContentReviewStatus } from '@/lib/api/studioContentReview';
+import {
+  overlayEditorialPermittedActions,
+  parseContentReviewApiFailure,
+  type ContentReviewStatus,
+} from '@/lib/api/studioContentReview';
 import {
   fetchEditorialMetadata,
   patchEditorialMetadata,
@@ -29,12 +33,19 @@ import {
 import { localizePrimaryCategoryLabel } from '@/lib/studio/guidedSessionTaxonomyLabels';
 import {
   buildMetadataPatch,
-  canEditEditorialMetadata,
   formFromMetadataValues,
-  metadataEditableForLifecycle,
   metadataFormsEqual,
+  metadataImpactRequiresExplicitSafetyConfirmation,
+  metadataPatchAfterExplicitSafetyConfirmation,
   type MetadataEditorForm,
 } from '@/lib/studio/contentReviewMetadataEditor';
+import {
+  isConcurrencyConflict,
+  isPostPublicationReviewStatus,
+  isSafetyReconfirmationRequired,
+  reviewerCanEditEditorialMetadata,
+  type ContentReviewEditorialSummary,
+} from '@/lib/studio/contentReviewLifecycle';
 import type { TimeSuitabilityValue } from '@/lib/studio/timeSuitability';
 import { normalizeTimeSuitability } from '@/lib/studio/timeSuitability';
 
@@ -42,6 +53,7 @@ type Props = {
   sessionId: number | string;
   reviewStatus: ContentReviewStatus;
   editorialStatus?: string | null;
+  editorial?: ContentReviewEditorialSummary | null;
   concurrencyToken: string;
   onConcurrencyToken: (token: string) => void;
   onSaved: (payload: EditorialMetadataResponse) => void;
@@ -54,6 +66,7 @@ export default function ContentReviewMetadataStep({
   sessionId,
   reviewStatus,
   editorialStatus,
+  editorial = null,
   concurrencyToken,
   onConcurrencyToken,
   onSaved,
@@ -79,9 +92,16 @@ export default function ContentReviewMetadataStep({
   const [impactFields, setImpactFields] = useState<string[]>([]);
   const [discardOpen, setDiscardOpen] = useState(false);
 
-  const canEdit =
-    canEditEditorialMetadata(server?.permissions) &&
-    metadataEditableForLifecycle(reviewStatus, editorialStatus);
+  const gatedEditorial = overlayEditorialPermittedActions(
+    editorial,
+    server?.permitted_actions,
+  );
+  const canEdit = reviewerCanEditEditorialMetadata({
+    permissions: server?.permissions,
+    editorial: gatedEditorial,
+    reviewStatus,
+    editorialStatus,
+  });
   const dirty = Boolean(form && baseline && !metadataFormsEqual(form, baseline));
 
   useEffect(() => {
@@ -175,7 +195,16 @@ export default function ContentReviewMetadataStep({
       setPendingPatch(null);
     } catch (err) {
       const failure = parseContentReviewApiFailure(err);
-      if (failure.status === 409) setConflict(true);
+      if (isSafetyReconfirmationRequired(failure)) {
+        const unconfirmed = { ...patch };
+        delete unconfirmed.confirm_safety;
+        setPendingPatch(unconfirmed);
+        setImpactOpen(true);
+        setError(null);
+        setConflict(false);
+        return;
+      }
+      if (isConcurrencyConflict(failure)) setConflict(true);
       if (failure.field) {
         setFieldErrors({ [failure.field]: failure.detail });
       }
@@ -196,8 +225,9 @@ export default function ContentReviewMetadataStep({
       const token = await getIdToken();
       const impactBody = { ...patch };
       delete (impactBody as { expected_updated_at?: string }).expected_updated_at;
+      delete (impactBody as { confirm_safety?: boolean }).confirm_safety;
       const impact = await previewMetadataSafetyImpact(sessionId, impactBody, token);
-      if (impact.would_invalidate_safety_confirmation) {
+      if (metadataImpactRequiresExplicitSafetyConfirmation(impact)) {
         setImpactFields(impact.changed_material_fields);
         setPendingPatch(patch);
         setImpactOpen(true);
@@ -224,13 +254,12 @@ export default function ContentReviewMetadataStep({
       <h2 className="studio-cr-step__title">{t('steps.details')}</h2>
       <p className="studio-cr-step__lede">{t('metadata.lede')}</p>
 
-      {!metadataEditableForLifecycle(reviewStatus, editorialStatus) ? (
+      {!canEdit ? (
         <p className="studio-form__error" role="alert">
-          {t('metadata.lifecycleBlocked')}
+          {reviewStatus === 'live' || reviewStatus === 'offline'
+            ? t('metadata.liveReadOnly')
+            : t('metadata.lifecycleBlocked')}
         </p>
-      ) : null}
-      {!canEditEditorialMetadata(server?.permissions) ? (
-        <p className="studio-cr-phase-note">{t('metadata.readOnlyPerm')}</p>
       ) : null}
 
       {error ? (
@@ -533,13 +562,23 @@ export default function ContentReviewMetadataStep({
         title={t('metadata.safetyImpactTitle')}
         message={
           impactFields.length > 0
-            ? `${t('metadata.safetyImpactBody')}\n\n${t('metadata.safetyImpactFields', {
+            ? `${
+                isPostPublicationReviewStatus(reviewStatus)
+                  ? t('metadata.liveSafetyImpactBody')
+                  : t('metadata.safetyImpactBody')
+              }\n\n${t('metadata.safetyImpactFields', {
                 fields: impactFields.join(', '),
               })}`
-            : t('metadata.safetyImpactBody')
+            : isPostPublicationReviewStatus(reviewStatus)
+              ? t('metadata.liveSafetyImpactBody')
+              : t('metadata.safetyImpactBody')
         }
         cancelLabel={t('metadata.backToEdit')}
-        confirmLabel={t('metadata.saveAndContinue')}
+        confirmLabel={
+          isPostPublicationReviewStatus(reviewStatus)
+            ? t('metadata.liveSafetyImpactConfirm')
+            : t('metadata.saveAndContinue')
+        }
         confirmBusy={saving}
         confirmBusyLabel={t('metadata.saving')}
         onCancel={() => {
@@ -547,7 +586,10 @@ export default function ContentReviewMetadataStep({
           setPendingPatch(null);
         }}
         onConfirm={() => {
-          if (pendingPatch) void commitPatch(pendingPatch);
+          if (!pendingPatch) return;
+          void commitPatch(
+            metadataPatchAfterExplicitSafetyConfirmation(pendingPatch, reviewStatus),
+          );
         }}
       />
 

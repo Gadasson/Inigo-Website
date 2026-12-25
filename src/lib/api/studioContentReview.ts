@@ -144,6 +144,7 @@ export type ContentReviewPagination = {
 export type ContentReviewQueueFilters = {
   review_status: string | null;
   editorial_status: string | null;
+  management: string | null;
   language: string | null;
   primary_category: string | null;
   creator: string | null;
@@ -153,6 +154,7 @@ export type ContentReviewQueueFilters = {
 export type ContentReviewQueueParams = {
   review_status?: string;
   editorial_status?: string;
+  management?: string;
   language?: string;
   primary_category?: string;
   creator?: string;
@@ -316,6 +318,12 @@ export type ContentReviewPublicationBlockingReason = {
   fields?: string[];
 };
 
+export type ContentReviewRestorationBlocker = {
+  code: string;
+  message: string;
+  section?: ContentReviewSectionKey;
+};
+
 export type ContentReviewPublicationConcurrency = {
   expected_updated_at: string;
   expected_catalog_revision: number | null;
@@ -343,6 +351,7 @@ export type ContentReviewPublicationContract = {
   approval: ContentReviewPublicationApproval | null;
   blocking_reasons: ContentReviewPublicationBlockingReason[];
   submitted_for_review_at: string | null;
+  restoration_blockers?: ContentReviewRestorationBlocker[];
 };
 
 export type ContentReviewPublication = {
@@ -362,6 +371,10 @@ export type ContentReviewPublishBody = {
 
 export type ContentReviewStartReviewBody = {
   expected_updated_at?: string;
+};
+
+export type ContentReviewConcurrencyBody = {
+  expected_updated_at: string;
 };
 
 export type ContentReviewRequestChangesBody = {
@@ -531,6 +544,8 @@ export function parseContentReviewEditorialSummary(
     creator_feedback: message
       ? { message, at: asString(feedback?.at) }
       : null,
+    approval_current:
+      typeof value.approval_current === 'boolean' ? value.approval_current : null,
     permitted_actions: {
       start_review: actions.start_review === true,
       request_changes: actions.request_changes === true,
@@ -538,6 +553,108 @@ export function parseContentReviewEditorialSummary(
       publish: actions.publish === true,
       add_note: actions.add_note === true,
       edit_editorial_metadata: actions.edit_editorial_metadata === true,
+      edit_practice_flow:
+        typeof actions.edit_practice_flow === 'boolean' ? actions.edit_practice_flow : undefined,
+      assign_safety_profiles:
+        typeof actions.assign_safety_profiles === 'boolean'
+          ? actions.assign_safety_profiles
+          : undefined,
+      confirm_safety_review:
+        typeof actions.confirm_safety_review === 'boolean'
+          ? actions.confirm_safety_review
+          : undefined,
+      post_publication_editorial_edit:
+        typeof actions.post_publication_editorial_edit === 'boolean'
+          ? actions.post_publication_editorial_edit
+          : undefined,
+      restore_to_app:
+        typeof actions.restore_to_app === 'boolean' ? actions.restore_to_app : undefined,
+      approve: typeof actions.approve === 'boolean' ? actions.approve : undefined,
+      approve_and_publish:
+        typeof actions.approve_and_publish === 'boolean'
+          ? actions.approve_and_publish
+          : undefined,
+      publish_approved:
+        typeof actions.publish_approved === 'boolean' ? actions.publish_approved : undefined,
+      take_offline: typeof actions.take_offline === 'boolean' ? actions.take_offline : undefined,
+      restore: typeof actions.restore === 'boolean' ? actions.restore : undefined,
+    },
+  };
+}
+
+function overlayBooleanAction(
+  current: boolean | undefined,
+  incoming: unknown,
+): boolean | undefined {
+  return typeof incoming === 'boolean' ? incoming : current;
+}
+
+function overlayRequiredAction(current: boolean, incoming: unknown): boolean {
+  return typeof incoming === 'boolean' ? incoming : current;
+}
+
+/**
+ * Overlay lifecycle-aware permitted_actions from queue, detail, metadata,
+ * Practice Flow, or safety GET onto the editorial summary.
+ * Capability-wide `permissions.permitted_actions` must not be used here.
+ */
+export function overlayEditorialPermittedActions(
+  editorial: ContentReviewEditorialSummary | null,
+  actions: unknown,
+): ContentReviewEditorialSummary | null {
+  if (!isRecord(actions)) return editorial;
+  const base = editorial ?? parseContentReviewEditorialSummary({ permitted_actions: {} });
+  if (!base) return editorial;
+  return {
+    ...base,
+    permitted_actions: {
+      ...base.permitted_actions,
+      start_review: overlayRequiredAction(base.permitted_actions.start_review, actions.start_review),
+      request_changes: overlayRequiredAction(
+        base.permitted_actions.request_changes,
+        actions.request_changes,
+      ),
+      reject: overlayRequiredAction(base.permitted_actions.reject, actions.reject),
+      publish: overlayRequiredAction(base.permitted_actions.publish, actions.publish),
+      add_note: overlayRequiredAction(base.permitted_actions.add_note, actions.add_note),
+      edit_editorial_metadata: overlayRequiredAction(
+        base.permitted_actions.edit_editorial_metadata,
+        actions.edit_editorial_metadata,
+      ),
+      edit_practice_flow: overlayBooleanAction(
+        base.permitted_actions.edit_practice_flow,
+        actions.edit_practice_flow,
+      ),
+      assign_safety_profiles: overlayBooleanAction(
+        base.permitted_actions.assign_safety_profiles,
+        actions.assign_safety_profiles,
+      ),
+      confirm_safety_review: overlayBooleanAction(
+        base.permitted_actions.confirm_safety_review,
+        actions.confirm_safety_review,
+      ),
+      post_publication_editorial_edit: overlayBooleanAction(
+        base.permitted_actions.post_publication_editorial_edit,
+        actions.post_publication_editorial_edit,
+      ),
+      restore_to_app: overlayBooleanAction(
+        base.permitted_actions.restore_to_app,
+        actions.restore_to_app,
+      ),
+      approve: overlayBooleanAction(base.permitted_actions.approve, actions.approve),
+      approve_and_publish: overlayBooleanAction(
+        base.permitted_actions.approve_and_publish,
+        actions.approve_and_publish,
+      ),
+      publish_approved: overlayBooleanAction(
+        base.permitted_actions.publish_approved,
+        actions.publish_approved,
+      ),
+      take_offline: overlayBooleanAction(
+        base.permitted_actions.take_offline,
+        actions.take_offline,
+      ),
+      restore: overlayBooleanAction(base.permitted_actions.restore, actions.restore),
     },
   };
 }
@@ -663,6 +780,16 @@ export function emptyPublicationContract(): ContentReviewPublicationContract {
     approval: null,
     blocking_reasons: [],
     submitted_for_review_at: null,
+    restoration_blockers: [],
+  };
+}
+
+function parseRestorationBlocker(value: unknown): ContentReviewRestorationBlocker | null {
+  if (!isRecord(value) || typeof value.code !== 'string') return null;
+  return {
+    code: value.code,
+    message: asString(value.message) ?? '',
+    section: asString(value.section) ?? undefined,
   };
 }
 
@@ -712,6 +839,9 @@ export function parseContentReviewPublicationContract(
 ): ContentReviewPublicationContract {
   if (!isRecord(value)) return emptyPublicationContract();
   const reasonsRaw = Array.isArray(value.blocking_reasons) ? value.blocking_reasons : [];
+  const restorationRaw = Array.isArray(value.restoration_blockers)
+    ? value.restoration_blockers
+    : [];
   return {
     human_confirmation_required: asOptionalBoolean(value.human_confirmation_required),
     confirmation_field: asString(value.confirmation_field),
@@ -725,6 +855,9 @@ export function parseContentReviewPublicationContract(
       .map(parsePublicationBlockingReason)
       .filter((reason): reason is ContentReviewPublicationBlockingReason => reason != null),
     submitted_for_review_at: asString(value.submitted_for_review_at),
+    restoration_blockers: restorationRaw
+      .map(parseRestorationBlocker)
+      .filter((reason): reason is ContentReviewRestorationBlocker => reason != null),
   };
 }
 
@@ -863,7 +996,10 @@ export function parseContentReviewQueueItem(value: unknown): ContentReviewQueueI
       blocking_issue_codes: asStringArray(readiness.blocking_issue_codes),
       safety_enforcement_enabled: readiness.safety_enforcement_enabled === true,
     },
-    editorial: parseContentReviewEditorialSummary(value.editorial),
+    editorial: overlayEditorialPermittedActions(
+      parseContentReviewEditorialSummary(value.editorial),
+      value.permitted_actions,
+    ),
   };
 }
 
@@ -882,6 +1018,7 @@ async function withToken<T>(
 
 function buildQuery(params: ContentReviewQueueParams): string {
   const search = new URLSearchParams();
+  if (params.management) search.set('management', params.management);
   if (params.editorial_status) search.set('editorial_status', params.editorial_status);
   if (params.review_status) search.set('review_status', params.review_status);
   if (params.language) search.set('language', params.language);
@@ -968,6 +1105,7 @@ export async function fetchContentReviewQueue(
       filters: {
         review_status: asString(filters.review_status),
         editorial_status: asString(filters.editorial_status),
+        management: asString(filters.management),
         language: asString(filters.language),
         primary_category: asString(filters.primary_category),
         creator: asString(filters.creator),
@@ -1130,6 +1268,60 @@ export async function publishContentReviewSession(
   });
 }
 
+export async function approveContentReviewSession(
+  id: number | string,
+  body: ContentReviewConcurrencyBody,
+  token: string | null | undefined,
+): Promise<ContentReviewSessionDetail> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/approve/`,
+      {
+        method: 'POST',
+        token: authToken,
+        body,
+      },
+    );
+    return parseContentReviewSessionDetail(payload, id);
+  });
+}
+
+export async function takeContentReviewSessionOffline(
+  id: number | string,
+  body: ContentReviewConcurrencyBody,
+  token: string | null | undefined,
+): Promise<ContentReviewSessionDetail> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/offline/`,
+      {
+        method: 'POST',
+        token: authToken,
+        body,
+      },
+    );
+    return parseContentReviewSessionDetail(payload, id);
+  });
+}
+
+export async function restoreContentReviewSession(
+  id: number | string,
+  body: ContentReviewPublishBody,
+  token: string | null | undefined,
+): Promise<ContentReviewSessionDetail> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/restore/`,
+      {
+        method: 'POST',
+        token: authToken,
+        body,
+      },
+    );
+    return parseContentReviewSessionDetail(payload, id);
+  });
+}
+
 export async function startContentReviewSession(
   id: number | string,
   body: ContentReviewStartReviewBody,
@@ -1276,7 +1468,10 @@ export function parseContentReviewSessionDetail(
     editorial_status: asString(payload.editorial_status) ?? asString(
       isRecord(payload.editorial) ? payload.editorial.editorial_status : null,
     ),
-    editorial: parseContentReviewEditorialSummary(payload.editorial),
+    editorial: overlayEditorialPermittedActions(
+      parseContentReviewEditorialSummary(payload.editorial),
+      payload.permitted_actions,
+    ),
     permissions: parseContentReviewPermissions(payload.permissions),
     creator: parseCreator(payload.creator),
     instructor_summary: parseInstructorSummary(payload.instructor_summary),

@@ -5,9 +5,11 @@ import {
   GUIDED_SESSIONS_CAPABILITY,
   STUDIO_BOOTSTRAP_PATH,
   parseStudioAccess,
+  parsedStudioAccessEqual,
 } from '@/lib/api/studioBootstrap';
 import { shouldLoadStudioArea, studioHomeView } from '@/lib/studio/studioAreas';
 import {
+  STUDIO_BOOTSTRAP_FRESHNESS_MS,
   applyStudioAccessFailure,
   applyStudioAccessSuccess,
   beginStudioAccessRefresh,
@@ -15,6 +17,7 @@ import {
   planStudioForbiddenRefresh,
   shouldStartFocusRefresh,
   signOutStudioAccess,
+  studioBootstrapIsFresh,
 } from '@/lib/studio/studioAccessSession';
 import type { ParsedStudioAccess } from '@/lib/api/studioBootstrap';
 import { EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS } from '@/lib/api/studioGuidedSessionOnBehalf';
@@ -443,5 +446,209 @@ describe('permission refresh', () => {
       }),
       false,
     );
+  });
+
+  it('skips automatic focus refresh while the last successful bootstrap is fresh', () => {
+    const startedAt = 1_700_000_000_000;
+    assert.equal(
+      studioBootstrapIsFresh({
+        userId: 'a',
+        lastSuccessfulBootstrapAt: startedAt,
+        now: startedAt + STUDIO_BOOTSTRAP_FRESHNESS_MS - 1,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldStartFocusRefresh({
+        visibilityState: 'visible',
+        signedIn: true,
+        refreshInFlight: false,
+        phase: 'connected',
+        userId: 'a',
+        lastSuccessfulBootstrapAt: startedAt,
+        now: startedAt + STUDIO_BOOTSTRAP_FRESHNESS_MS - 1,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldStartFocusRefresh({
+        visibilityState: 'visible',
+        signedIn: true,
+        refreshInFlight: false,
+        phase: 'denied',
+        userId: 'a',
+        lastSuccessfulBootstrapAt: startedAt,
+        now: startedAt + 60_000,
+      }),
+      false,
+    );
+  });
+
+  it('allows automatic focus refresh after the five-minute freshness window', () => {
+    const startedAt = 1_700_000_000_000;
+    assert.equal(
+      studioBootstrapIsFresh({
+        userId: 'a',
+        lastSuccessfulBootstrapAt: startedAt,
+        now: startedAt + STUDIO_BOOTSTRAP_FRESHNESS_MS,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldStartFocusRefresh({
+        visibilityState: 'visible',
+        signedIn: true,
+        refreshInFlight: false,
+        phase: 'connected',
+        userId: 'a',
+        lastSuccessfulBootstrapAt: startedAt,
+        now: startedAt + STUDIO_BOOTSTRAP_FRESHNESS_MS,
+      }),
+      true,
+    );
+  });
+
+  it('does not treat another account or a failed check as a fresh bootstrap', () => {
+    const startedAt = 1_700_000_000_000;
+    assert.equal(
+      shouldStartFocusRefresh({
+        visibilityState: 'visible',
+        signedIn: true,
+        refreshInFlight: false,
+        phase: 'connected',
+        userId: null,
+        lastSuccessfulBootstrapAt: startedAt,
+        now: startedAt + 1_000,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldStartFocusRefresh({
+        visibilityState: 'visible',
+        signedIn: true,
+        refreshInFlight: false,
+        phase: 'offline',
+        userId: 'a',
+        lastSuccessfulBootstrapAt: startedAt,
+        now: startedAt + 1_000,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldStartFocusRefresh({
+        visibilityState: 'visible',
+        signedIn: true,
+        refreshInFlight: false,
+        phase: 'error',
+        userId: 'a',
+        lastSuccessfulBootstrapAt: startedAt,
+        now: startedAt + 1_000,
+      }),
+      true,
+    );
+  });
+
+  it('records the last successful bootstrap for the current account and clears it on sign-out', () => {
+    let state = beginStudioAccessRefresh(createStudioAccessSession(), {
+      userId: 'a',
+      generation: 1,
+      mode: 'initial',
+    });
+    state = applyStudioAccessSuccess(state, {
+      userId: 'a',
+      generation: 1,
+      access: granted({ guided_sessions: true }),
+      now: 50,
+    });
+    assert.equal(state.lastSuccessfulBootstrapAt, 50);
+    assert.equal(state.userId, 'a');
+
+    state = beginStudioAccessRefresh(state, { userId: 'a', generation: 2, mode: 'background' });
+    assert.equal(state.lastSuccessfulBootstrapAt, 50);
+    state = signOutStudioAccess(state, 3);
+    assert.equal(state.lastSuccessfulBootstrapAt, null);
+    assert.equal(state.userId, null);
+  });
+
+  it('clears the last successful bootstrap when the account switches', () => {
+    let state = beginStudioAccessRefresh(createStudioAccessSession(), {
+      userId: 'a',
+      generation: 1,
+      mode: 'initial',
+    });
+    state = applyStudioAccessSuccess(state, {
+      userId: 'a',
+      generation: 1,
+      access: granted({ guided_sessions: true }),
+      now: 80,
+    });
+    state = beginStudioAccessRefresh(state, { userId: 'b', generation: 2, mode: 'initial' });
+    assert.equal(state.phase, 'loading');
+    assert.equal(state.userId, 'b');
+    assert.equal(state.lastSuccessfulBootstrapAt, null);
+  });
+
+  it('keeps the previous access object when a background bootstrap returns an equivalent grant', () => {
+    const first = granted({ guided_sessions: true });
+    const second = granted({ guided_sessions: true });
+    assert.equal(first === second, false);
+    assert.equal(parsedStudioAccessEqual(first, second), true);
+
+    let state = beginStudioAccessRefresh(createStudioAccessSession(), {
+      userId: 'a',
+      generation: 1,
+      mode: 'initial',
+    });
+    state = applyStudioAccessSuccess(state, {
+      userId: 'a',
+      generation: 1,
+      access: first,
+      now: 10,
+    });
+    state = beginStudioAccessRefresh(state, { userId: 'a', generation: 2, mode: 'background' });
+    state = applyStudioAccessSuccess(state, {
+      userId: 'a',
+      generation: 2,
+      access: second,
+      now: 20,
+    });
+    assert.equal(state.access, first);
+    assert.equal(state.lastSuccessfulBootstrapAt, 20);
+
+    const revoked = granted({ guided_sessions: false });
+    state = beginStudioAccessRefresh(state, { userId: 'a', generation: 3, mode: 'background' });
+    state = applyStudioAccessSuccess(state, {
+      userId: 'a',
+      generation: 3,
+      access: revoked,
+      now: 30,
+    });
+    assert.equal(state.access, revoked);
+    assert.equal(state.access?.capabilities.guided_sessions, false);
+  });
+
+  it('clears freshness after an authentication failure so the next return can retry', () => {
+    let state = beginStudioAccessRefresh(createStudioAccessSession(), {
+      userId: 'a',
+      generation: 1,
+      mode: 'initial',
+    });
+    state = applyStudioAccessSuccess(state, {
+      userId: 'a',
+      generation: 1,
+      access: granted({ guided_sessions: true }),
+      now: 10,
+    });
+    state = beginStudioAccessRefresh(state, { userId: 'a', generation: 2, mode: 'background' });
+    state = applyStudioAccessFailure(state, {
+      userId: 'a',
+      generation: 2,
+      mode: 'background',
+      failure: 'auth',
+      message: 'session',
+    });
+    assert.equal(state.phase, 'error');
+    assert.equal(state.access, null);
+    assert.equal(state.lastSuccessfulBootstrapAt, null);
   });
 });

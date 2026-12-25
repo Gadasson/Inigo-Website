@@ -434,6 +434,49 @@ describe('creation ownership', () => {
     assert.equal(session?.ownership?.instructor?.ownershipResolution, 'creator_owned');
     assert.equal(instructorIsUnlinkedGuide(session?.ownership?.instructor), false);
   });
+
+  it('keeps published and offline on-behalf sessions in the uploaded-for-others library', () => {
+    const live = parseStudioGuidedSession({
+      id: 51,
+      session_id: 'ram',
+      title: 'RAM',
+      status: 'available',
+      is_available: true,
+      published_at: '2026-12-01T00:00:00Z',
+      instructor: 'Nataly Cohen',
+      owner_user_id: 9,
+      created_by_user_id: 3,
+      guide_id: 21,
+      created_on_behalf: true,
+    });
+    const offline = parseStudioGuidedSession({
+      id: 52,
+      session_id: 'ram-offline',
+      title: 'RAM offline',
+      status: 'available',
+      is_available: false,
+      published_at: '2026-12-01T00:00:00Z',
+      instructor: 'Nataly Cohen',
+      owner_user_id: 9,
+      created_by_user_id: 3,
+      guide_id: 21,
+      created_on_behalf: true,
+    });
+    assert.equal(live?.published_at, '2026-12-01T00:00:00Z');
+    assert.equal(offline?.is_available, false);
+    assert.equal(classifyOperatorLibrarySession(live!), 'created_on_behalf');
+    assert.equal(classifyOperatorLibrarySession(offline!), 'created_on_behalf');
+    assert.equal(en.sessions.ownershipFilter.created_for_others, 'Practices I uploaded for others');
+    assert.equal(he.sessions.librarySearchPlaceholder, 'חיפוש לפי כותרת או מדריך');
+    const library = readFileSync(join(ROOT, 'src/components/studio/MyGuidedSessions.tsx'), 'utf8');
+    const operatorList = readFileSync(
+      join(ROOT, 'src/lib/api/studioGuidedSessionOnBehalf.ts'),
+      'utf8',
+    );
+    assert.match(library, /listGuidedSessionsForOperator\(guidedSessionOnBehalf, token, ownershipScope\)/);
+    assert.match(operatorList, /created_on_behalf: 'created_on_behalf'/);
+    assert.match(operatorList, /\$\{access.listScopeParam\}=\$\{encodeURIComponent\(advertisedScope\)\}/);
+  });
 });
 
 describe('personal creator access', () => {

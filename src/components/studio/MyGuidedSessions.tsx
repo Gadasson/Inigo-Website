@@ -50,8 +50,41 @@ const STATUS_PHASE_KEYS = {
   draft: 'statusDraft',
   awaiting_approval: 'statusAwaitingApproval',
   live: 'statusLive',
+  offline: 'statusOffline',
   archived: 'statusArchived',
 } as const;
+
+const LIBRARY_SCOPE_STORAGE_KEY = 'inigo.studio.libraryScope';
+
+function readPersistedLibraryScope(): GuidedSessionOnBehalfListScope | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const value = sessionStorage.getItem(LIBRARY_SCOPE_STORAGE_KEY);
+    if (value === 'mine' || value === 'created_on_behalf' || value === 'platform') return value;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistLibraryScope(scope: GuidedSessionOnBehalfListScope) {
+  try {
+    sessionStorage.setItem(LIBRARY_SCOPE_STORAGE_KEY, scope);
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+function matchesLibrarySearch(session: StudioGuidedSession, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const instructor =
+    session.ownership?.instructor?.displayName ||
+    session.instructor ||
+    session.guide?.displayName ||
+    '';
+  return [session.title, instructor].some((value) => value.toLowerCase().includes(needle));
+}
 
 const GUIDED_SESSION_CREATE_HREF = '/studio/guided-sessions/new';
 
@@ -74,9 +107,10 @@ export default function MyGuidedSessions({ active = true }: Props) {
   const t = useTranslations('sessions');
   const tReview = useTranslations('contentReview');
   const statusLabel = (session: StudioGuidedSession): string => {
+    const phase = studioSessionPhase(session);
+    if (phase === 'offline') return t('statusOffline');
     const editorial = creatorSessionEditorialStatus(session);
     if (editorial) return tReview(editorialStatusLabelKey(editorial) as never);
-    const phase = studioSessionPhase(session);
     if (phase === 'unknown') return session.status;
     return t(STATUS_PHASE_KEYS[phase]);
   };
@@ -84,6 +118,7 @@ export default function MyGuidedSessions({ active = true }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<GuidedSessionStatusFilter>('all');
+  const [query, setQuery] = useState('');
   const [ownershipScope, setOwnershipScope] =
     useState<GuidedSessionOnBehalfListScope>(defaultLibraryScope);
 
@@ -123,6 +158,20 @@ export default function MyGuidedSessions({ active = true }: Props) {
 
   useEffect(() => {
     if (!showOwnershipFilters) return;
+    const persisted = readPersistedLibraryScope();
+    if (persisted && libraryScopes.includes(persisted)) {
+      setOwnershipScope(persisted);
+      return;
+    }
+    if (!libraryScopes.includes(ownershipScope)) {
+      setOwnershipScope(defaultLibraryScope);
+    }
+    // Restore once when ownership filters become available.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showOwnershipFilters]);
+
+  useEffect(() => {
+    if (!showOwnershipFilters) return;
     if (!libraryScopes.includes(ownershipScope)) {
       setOwnershipScope(defaultLibraryScope);
     }
@@ -143,8 +192,12 @@ export default function MyGuidedSessions({ active = true }: Props) {
   }, [user, canLoadSessions, loadSessions]);
 
   const filteredSessions = useMemo(
-    () => sessions.filter((session) => matchesStatusFilter(session.status, filter)),
-    [sessions, filter],
+    () =>
+      sessions.filter(
+        (session) =>
+          matchesStatusFilter(session.status, filter) && matchesLibrarySearch(session, query),
+      ),
+    [sessions, filter, query],
   );
 
   const filterCounts = useMemo(() => {
@@ -186,7 +239,10 @@ export default function MyGuidedSessions({ active = true }: Props) {
                 className={`studio-session-filters__btn${
                   isActive ? ' studio-session-filters__btn--active' : ''
                 }`}
-                onClick={() => setOwnershipScope(scope)}
+                onClick={() => {
+                  setOwnershipScope(scope);
+                  persistLibraryScope(scope);
+                }}
               >
                 {t(`ownershipFilter.${labelKey}`)}
               </button>
@@ -194,6 +250,15 @@ export default function MyGuidedSessions({ active = true }: Props) {
           })}
         </div>
       ) : null}
+      <label className="studio-form__field studio-library-search">
+        <span>{t('librarySearch')}</span>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={t('librarySearchPlaceholder')}
+        />
+      </label>
       <CreatorListToolbar
         createHref={GUIDED_SESSION_CREATE_HREF}
         createLabel={t('create')}
@@ -224,7 +289,11 @@ export default function MyGuidedSessions({ active = true }: Props) {
           {sessions.length === 0 ? (
             <>
               <p className="studio-session-list__empty-title">{t('emptyTitle')}</p>
-              <p className="studio-session-list__empty-text">{t('emptyText')}</p>
+              <p className="studio-session-list__empty-text">
+                {showOwnershipFilters && ownershipScope === 'mine'
+                  ? t('emptyMineHint')
+                  : t('emptyText')}
+              </p>
             </>
           ) : (
             <>

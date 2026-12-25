@@ -2,9 +2,13 @@ import type {
   ContentReviewPermissions,
   ContentReviewStatus,
 } from '@/lib/api/studioContentReview';
-import { editorialAllowsReviewerMutations } from '@/lib/studio/contentReviewLifecycle';
+import {
+  editorialAllowsReviewerMutations,
+  isPostPublicationReviewStatus,
+} from '@/lib/studio/contentReviewLifecycle';
 import type {
   MetadataPatchBody,
+  MetadataSafetyImpactResponse,
   MetadataValues,
 } from '@/lib/api/studioContentReviewEditorial';
 import {
@@ -66,6 +70,31 @@ export function metadataEditableForLifecycle(
     editorialStatus,
     reviewStatus: status,
   });
+}
+
+export function metadataImpactRequiresExplicitSafetyConfirmation(
+  impact: Pick<
+    MetadataSafetyImpactResponse,
+    'would_invalidate_safety_confirmation' | 'requires_safety_reconfirmation'
+  >,
+): boolean {
+  return (
+    impact.requires_safety_reconfirmation === true ||
+    impact.would_invalidate_safety_confirmation === true
+  );
+}
+
+/** `confirm_safety` is added only after an explicit reviewer confirmation. */
+export function metadataPatchAfterExplicitSafetyConfirmation(
+  patch: MetadataPatchBody,
+  reviewStatus: string | null | undefined,
+): MetadataPatchBody {
+  const next = { ...patch };
+  delete next.confirm_safety;
+  if (isPostPublicationReviewStatus(reviewStatus)) {
+    next.confirm_safety = true;
+  }
+  return next;
 }
 
 export function tagsToText(tags: string[]): string {

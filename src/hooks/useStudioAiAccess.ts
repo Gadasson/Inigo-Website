@@ -8,6 +8,7 @@ import {
   fetchStudioAiAccess,
   resolveStudioAiAccessRefresh,
   studioAiAccessAllowsDomain,
+  studioAiAccessKey,
   studioAiAvailableActions,
   type StudioAiAccess,
   type StudioAiDomain,
@@ -22,13 +23,17 @@ export function useStudioAiAccess(domain: StudioAiDomain, domainCanEdit: boolean
   const [status, setStatus] = useState<StudioAiAccessStatus>('hidden');
   const epoch = useRef(0);
   const inflight = useRef<Promise<boolean> | null>(null);
+  const bootstrapAiRef = useRef(bootstrapAi);
+  bootstrapAiRef.current = bootstrapAi;
   const bootstrapAllowed = domainCanEdit && studioAiAccessAllowsDomain(bootstrapAi, domain);
+  const bootstrapAiKey = studioAiAccessKey(bootstrapAi);
 
   const refresh = useCallback(async () => {
     if (inflight.current) return inflight.current;
     const current = ++epoch.current;
+    const currentBootstrap = bootstrapAiRef.current;
     const run = (async () => {
-    if (!domainCanEdit || !studioAiAccessAllowsDomain(bootstrapAi, domain)) {
+    if (!domainCanEdit || !studioAiAccessAllowsDomain(currentBootstrap, domain)) {
       setAccess(EMPTY_STUDIO_AI_ACCESS);
       setStatus('hidden');
       return false;
@@ -64,9 +69,10 @@ export function useStudioAiAccess(domain: StudioAiDomain, domainCanEdit: boolean
     } finally {
       if (inflight.current === run) inflight.current = null;
     }
-  }, [bootstrapAi, domain, domainCanEdit, getIdToken]);
+  }, [domain, domainCanEdit, getIdToken]);
 
   useEffect(() => {
+    const currentBootstrap = bootstrapAiRef.current;
     if (!bootstrapAllowed) {
       epoch.current += 1;
       setAccess(EMPTY_STUDIO_AI_ACCESS);
@@ -74,13 +80,14 @@ export function useStudioAiAccess(domain: StudioAiDomain, domainCanEdit: boolean
       return;
     }
     // Bootstrap may initialize the UI, but the dedicated access endpoint decides.
-    setAccess(bootstrapAi);
+    // Equivalent bootstrap objects must not restart this check.
+    setAccess(currentBootstrap);
     setStatus('checking');
     void refresh();
     return () => {
       epoch.current += 1;
     };
-  }, [bootstrapAi, bootstrapAllowed, refresh]);
+  }, [bootstrapAiKey, bootstrapAllowed, refresh]);
 
   useEffect(() => {
     if (!bootstrapAllowed) return;

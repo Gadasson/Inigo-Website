@@ -134,6 +134,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
         },
         setTimer: (callback, ms) => window.setTimeout(callback, ms),
         clearTimer: (id) => window.clearTimeout(id as number),
+        now: () => Date.now(),
       },
     });
     lifecycleRef.current = lifecycle;
@@ -179,12 +180,16 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       const lifecycle = lifecycleRef.current;
       if (!lifecycle) return;
       const visibilityState = document.visibilityState === 'visible' ? 'visible' : 'hidden';
+      const snapshot = lifecycle.snapshot();
       if (
         !shouldStartFocusRefresh({
           visibilityState,
           signedIn: userIdRef.current != null,
           refreshInFlight: lifecycle.inFlight(),
-          phase: lifecycle.snapshot().phase,
+          phase: snapshot.phase,
+          userId: snapshot.userId,
+          lastSuccessfulBootstrapAt: snapshot.lastSuccessfulBootstrapAt,
+          now: Date.now(),
         })
       ) {
         return;
@@ -200,7 +205,12 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const status = toPublicStatus(session);
+  const status = useMemo(
+    () => toPublicStatus(session),
+    // Phase, denial copy, and timeout are the only public status fields.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session.phase, session.message, session.timedOut],
+  );
   const enabled = session.phase === 'connected' && session.access?.enabled === true;
   const capabilities = enabled && session.access ? session.access.capabilities : emptyStudioCapabilities();
   const publishingLimits = session.access?.publishingLimits ?? EMPTY_LIMITS;

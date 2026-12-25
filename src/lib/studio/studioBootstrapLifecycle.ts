@@ -22,6 +22,7 @@ export type StudioBootstrapLifecycleAdapter = {
   fetchBootstrap: (token: string, signal: AbortSignal) => Promise<StudioBootstrapResult>;
   setTimer: (callback: () => void, ms: number) => unknown;
   clearTimer: (id: unknown) => void;
+  now?: () => number;
 };
 
 export type StudioBootstrapLifecycle = {
@@ -48,6 +49,7 @@ export function createStudioBootstrapLifecycle(options: {
 }): StudioBootstrapLifecycle {
   const { adapter, onChange } = options;
   const timeoutMs = options.timeoutMs ?? STUDIO_BOOTSTRAP_TIMEOUT_MS;
+  const now = () => adapter.now?.() ?? Date.now();
 
   let disposed = false;
   let session = createStudioAccessSession();
@@ -128,6 +130,7 @@ export function createStudioBootstrapLifecycle(options: {
             access: bootstrap.access,
             gratitudeStepSupported: bootstrap.gratitudeStepSupported,
             photoStepSupported: bootstrap.photoStepSupported,
+            now: now(),
           }),
         );
       } catch (error) {

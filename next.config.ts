@@ -4,6 +4,7 @@ import createNextIntlPlugin from 'next-intl/plugin';
 const withNextIntl = createNextIntlPlugin('./src/i18n/config.ts');
 
 const nextConfig: NextConfig = {
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   /** Keep Firebase SDK out of the server bundle (Studio auth + media upload are client-only). */
   serverExternalPackages: ['firebase'],
   /** Binary OG proxy: avoid RSC-oriented `Vary` values that confuse some link-preview crawlers. */

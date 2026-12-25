@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  overlayEditorialPermittedActions,
   parseContentReviewEditorialNote,
   parseContentReviewEditorialSummary,
   parseContentReviewHistoryEvent,
@@ -44,6 +45,13 @@ import {
   historyActorLabel,
   publicationReviewerLabel,
   usableEditorialDisplayName,
+  reviewerCanAssignSafety,
+  reviewerCanConfirmSafety,
+  reviewerCanEditEditorialMetadata,
+  reviewerCanEditPracticeFlow,
+  reviewerCanRestoreToApp,
+  isConcurrencyConflict,
+  isSafetyReconfirmationRequired,
 } from '@/lib/studio/contentReviewLifecycle';
 import { studioEditorCapabilities } from '@/lib/studio/guidedSessionCapabilities';
 import { publicationBlockedByEditorial as blocked } from '@/lib/studio/contentReviewLifecycle';
@@ -98,11 +106,12 @@ describe('editorial statuses and older backends', () => {
     assert.equal(editorialStatusLabelKey('in_review'), 'editorialStatus.inReview');
     assert.equal(editorialStatusLabelKey('changes_requested'), 'editorialStatus.changesRequested');
     assert.equal(editorialStatusLabelKey('resubmitted'), 'editorialStatus.resubmitted');
+    assert.equal(editorialStatusLabelKey('approved'), 'editorialStatus.approved');
     assert.equal(editorialStatusLabelKey('live'), 'editorialStatus.live');
     assert.equal(editorialStatusLabelKey('rejected'), 'editorialStatus.rejected');
     assert.equal(hasPhase4BEditorialContract(null, null), false);
     assert.equal(metadataEditableForLifecycle('pending_review'), true);
-    assert.equal(metadataEditableForLifecycle('offline'), false);
+    assert.equal(metadataEditableForLifecycle('offline'), true);
   });
 
   it('does not treat returned or rejected sessions as reviewer-editable from review_status alone', () => {
@@ -458,12 +467,13 @@ describe('workspace wiring and unsaved work', () => {
     assert.match(workspace, /buildRejectBody\(rejectFeedback, expected, rejectConfirmed\)/);
     assert.match(workspace, /if \(!rejectBody \|\| isBlankFeedback\(rejectFeedback\)\) return;/);
     assert.match(workspace, /lifecycle.startReview/);
+    assert.match(workspace, /hasApprovalLifecycleContract/);
     assert.doesNotMatch(workspace, /startContentReviewSession\([^)]*useEffect/);
     assert.match(notes, /if \(!open \|\| loaded\) return/);
     assert.match(notes, /onDraftChange/);
     assert.match(share, /resubmitGuidedSession/);
     assert.doesNotMatch(share, /publishGuidedSession\(sessionId, token\);\s*onSessionResubmitted/);
-    assert.match(queue, /awaiting_review|EDITORIAL_QUEUE_AWAITING/);
+    assert.match(queue, /requires_attention|DEFAULT_MANAGEMENT_FILTER/);
     assert.doesNotMatch(queue, /last_reviewer_user_id|reviewer_user_id/);
     const historyPanel = readFileSync(
       join(process.cwd(), 'src/components/studio/content-review/ContentReviewHistoryPanel.tsx'),
@@ -876,5 +886,172 @@ describe('editorial actor display names', () => {
     assert.doesNotMatch(notes, /fetch\(|\/users\/|profile/);
     assert.match(notes, /if \(!open \|\| loaded\) return/);
     assert.match(history, /if \(!open\) return/);
+  });
+});
+
+describe('post-publication editorial permissions', () => {
+  it('keeps live and offline sessions read-only until editorial actions are advertised', () => {
+    const topLevel = permissions();
+    const liveWithoutPostPublicationGrant = editorial({
+      editorial_status: 'live',
+      permitted_actions: {
+        start_review: false,
+        request_changes: false,
+        reject: false,
+        publish: false,
+        add_note: true,
+        edit_editorial_metadata: false,
+      },
+    });
+    assert.equal(
+      reviewerCanEditEditorialMetadata({
+        permissions: topLevel,
+        editorial: liveWithoutPostPublicationGrant,
+        reviewStatus: 'live',
+        editorialStatus: 'live',
+      }),
+      false,
+    );
+    assert.equal(
+      reviewerCanEditPracticeFlow({
+        permissions: topLevel,
+        editorial: liveWithoutPostPublicationGrant,
+        reviewStatus: 'offline',
+        editorialStatus: 'live',
+      }),
+      false,
+    );
+    assert.equal(
+      reviewerCanAssignSafety({
+        permissions: topLevel,
+        editorial: liveWithoutPostPublicationGrant,
+        reviewStatus: 'live',
+        editorialStatus: 'live',
+      }),
+      false,
+    );
+    assert.equal(reviewerCanRestoreToApp(liveWithoutPostPublicationGrant), false);
+  });
+
+  it('enables published edits from editorial permitted_actions, not top-level reviewer grants', () => {
+    const liveEditorial = editorial({
+      editorial_status: 'live',
+      permitted_actions: {
+        start_review: false,
+        request_changes: false,
+        reject: false,
+        publish: false,
+        add_note: true,
+        edit_editorial_metadata: true,
+        edit_practice_flow: true,
+        assign_safety_profiles: true,
+        confirm_safety_review: true,
+        post_publication_editorial_edit: true,
+      },
+    });
+    assert.equal(
+      reviewerCanEditEditorialMetadata({
+        permissions: permissions({
+          permitted_actions: { edit_editorial_metadata: false, edit_practice_flow: false },
+        }),
+        editorial: liveEditorial,
+        reviewStatus: 'live',
+        editorialStatus: 'live',
+      }),
+      true,
+    );
+    assert.equal(
+      reviewerCanEditPracticeFlow({
+        permissions: permissions(),
+        editorial: liveEditorial,
+        reviewStatus: 'offline',
+        editorialStatus: 'live',
+      }),
+      true,
+    );
+    assert.equal(
+      reviewerCanAssignSafety({
+        permissions: permissions(),
+        editorial: liveEditorial,
+        reviewStatus: 'live',
+        editorialStatus: 'live',
+      }),
+      true,
+    );
+    assert.equal(canStartReview(permissions(), liveEditorial), false);
+  });
+
+  it('overlays lifecycle permitted_actions from detail without trusting capability-wide grants', () => {
+    const detail = parseContentReviewSessionDetail(
+      {
+        id: 88,
+        session_id: 'ram',
+        review_status: 'live',
+        editorial_status: 'live',
+        editorial: {
+          editorial_status: 'live',
+          permitted_actions: {
+            start_review: false,
+            request_changes: false,
+            reject: false,
+            publish: false,
+            add_note: true,
+            edit_editorial_metadata: false,
+          },
+        },
+        permitted_actions: {
+          start_review: false,
+          request_changes: false,
+          reject: false,
+          publish: false,
+          add_note: true,
+          edit_editorial_metadata: true,
+          edit_practice_flow: true,
+          assign_safety_profiles: true,
+          confirm_safety_review: true,
+          post_publication_editorial_edit: true,
+        },
+        permissions: permissions(),
+      },
+      88,
+    );
+    assert.equal(detail.editorial?.permitted_actions.edit_editorial_metadata, true);
+    assert.equal(detail.editorial?.permitted_actions.edit_practice_flow, true);
+    assert.equal(
+      reviewerCanEditEditorialMetadata({
+        permissions: permissions(),
+        editorial: detail.editorial,
+        reviewStatus: 'live',
+        editorialStatus: 'live',
+      }),
+      true,
+    );
+    assert.equal(
+      reviewerCanConfirmSafety({
+        permissions: permissions(),
+        editorial: overlayEditorialPermittedActions(detail.editorial, {
+          confirm_safety_review: false,
+          assign_safety_profiles: false,
+        }),
+        reviewStatus: 'offline',
+        editorialStatus: 'live',
+      }),
+      false,
+    );
+    assert.equal(
+      isSafetyReconfirmationRequired({
+        status: 409,
+        code: 'safety_reconfirmation_required',
+      }),
+      true,
+    );
+    assert.equal(
+      isConcurrencyConflict({
+        status: 409,
+        code: 'safety_reconfirmation_required',
+      }),
+      false,
+    );
+    assert.equal(isConcurrencyConflict({ status: 409, code: 'conflict' }), true);
   });
 });

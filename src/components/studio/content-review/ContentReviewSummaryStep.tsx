@@ -33,12 +33,22 @@ import {
 } from '@/lib/studio/contentReviewPublication';
 import type { ContentReviewStepId } from '@/lib/studio/contentReviewSteps';
 import {
+  approvalRequiresReapproval,
   editorialStatusFromDetail,
   editorialStatusLabelKey,
+  hasApprovalLifecycleContract,
   publicationBlockedByEditorial,
   publicationReviewerLabel,
+  reviewerCanApprove,
+  reviewerCanApproveAndPublish,
+  reviewerCanPublishApproved,
+  reviewerCanTakeOffline,
 } from '@/lib/studio/contentReviewLifecycle';
 import { localizePrimaryCategoryLabel } from '@/lib/studio/guidedSessionTaxonomyLabels';
+import {
+  restoreSectionVisible,
+  restoreToAppReadiness,
+} from '@/lib/studio/contentReviewRestore';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -51,6 +61,10 @@ type Props = {
   workspace: ContentReviewPublicationWorkspaceState;
   onConfirmChange: (confirmed: boolean) => void;
   onPublish: () => void;
+  onApprove?: () => void;
+  onTakeOffline?: () => void;
+  onRestore?: () => void;
+  lifecycleBusy?: boolean;
   onNavigate: (step: ContentReviewStepId, fields?: string[]) => void;
   onRefresh: () => void;
 };
@@ -118,6 +132,10 @@ export default function ContentReviewSummaryStep({
   workspace,
   onConfirmChange,
   onPublish,
+  onApprove,
+  onTakeOffline,
+  onRestore,
+  lifecycleBusy = false,
   onNavigate,
   onRefresh,
 }: Props) {
@@ -129,11 +147,26 @@ export default function ContentReviewSummaryStep({
   const contract = publicationContractFromDetail(detail);
   const supported = hasPhase4APublicationContract(contract);
   const alreadyLive = isAlreadyLiveSession(detail);
+  const offline = detail.review_status === 'offline';
+  const restoreVisible = restoreSectionVisible(detail);
+  const restore = restoreVisible ? restoreToAppReadiness(detail, workspace) : null;
   const editorialStatus = editorialStatusFromDetail(detail);
   const editorialBlocked = publicationBlockedByEditorial(editorialStatus);
+  const lifecycleAware = hasApprovalLifecycleContract(detail.editorial);
+  const canApprove = reviewerCanApprove(detail.editorial);
+  const needsReapproval = approvalRequiresReapproval(detail.editorial, {
+    blockingReasons: contract.blocking_reasons,
+    restorationBlockers: contract.restoration_blockers,
+  });
+  const canApproveAndPublish =
+    reviewerCanApproveAndPublish(detail.editorial) && !needsReapproval;
+  const canPublishApproved =
+    reviewerCanPublishApproved(detail.editorial) && !needsReapproval;
+  const canTakeOffline = reviewerCanTakeOffline(detail.editorial);
   const gate = buildPublishGate({
     contract,
     permissions: detail.permissions,
+    editorial: detail.editorial,
     confirmed,
     workspace,
     publishing,
@@ -188,15 +221,24 @@ export default function ContentReviewSummaryStep({
     .filter((label): label is string => Boolean(label));
   const energy = flowChoiceLabel(translate, 'energy', detail.practice_flow.energy_direction);
   const intensity = flowChoiceLabel(translate, 'intensity', detail.practice_flow.intensity);
+  const showApproveAndPublish = lifecycleAware && canApproveAndPublish && !alreadyLive;
+  const showPublishApproved = lifecycleAware && canPublishApproved && !alreadyLive;
+  const showLegacyPublish =
+    !lifecycleAware && supported && gate.permitted && !alreadyLive && !editorialBlocked;
   const showConfirmation =
     supported &&
+    (showApproveAndPublish || showPublishApproved || showLegacyPublish) &&
     gate.canPublishNow &&
     gate.permitted &&
     !alreadyLive &&
     !editorialBlocked &&
     unsaved.length === 0;
-  const showPublish =
-    supported && gate.permitted && !alreadyLive && !editorialBlocked;
+  const showPublish = showApproveAndPublish || showPublishApproved || showLegacyPublish;
+  const publishCta = showPublishApproved
+    ? t('publication.publishApprovedCta')
+    : showApproveAndPublish
+      ? t('publication.approveAndPublishCta')
+      : t('publication.publishCta');
   const ambiguous = isLifecycleAmbiguous(contract);
 
   const completedLabels = useMemo(
@@ -283,7 +325,9 @@ export default function ContentReviewSummaryStep({
 
       {supported ? (
         <section className="studio-cr-summary__status" aria-live="polite">
-          {alreadyLive ? (
+          {offline ? (
+            <p className="studio-cr-summary__blocked">{t('publication.offlineSummary')}</p>
+          ) : alreadyLive ? (
             <p className="studio-cr-summary__ready">{t('publication.alreadyLive')}</p>
           ) : gate.canPublishNow && unsaved.length === 0 ? (
             <>
@@ -411,6 +455,66 @@ export default function ContentReviewSummaryStep({
         </section>
       ) : null}
 
+      {restoreVisible && restore ? (
+        <section className="studio-cr-summary__group">
+          <h3 className="studio-cr-block__title">{t('restore.title')}</h3>
+          <p className="studio-cr-step__lede">{t('restore.lede')}</p>
+          {restore.blockers.length > 0 || restore.unsavedSteps.length > 0 ? (
+            <ul className="studio-cr-readiness__issues">
+              {restore.unsavedSteps.map((step) => (
+                <li key={`unsaved-${step}`} className="studio-cr-issue studio-cr-issue--blocking">
+                  <p className="studio-cr-issue__text">{t('restore.unsaved')}</p>
+                  <button
+                    type="button"
+                    className="studio-cr-issue__go"
+                    onClick={() => onNavigate(step)}
+                  >
+                    {t('goToStep')}
+                  </button>
+                </li>
+              ))}
+              {restore.blockers.map((blocker) => (
+                <li key={blocker.code} className="studio-cr-issue studio-cr-issue--blocking">
+                  <p className="studio-cr-issue__text">
+                    {blocker.messageKey
+                      ? t(blocker.messageKey as never)
+                      : blocker.serverMessage || t('issues.unknown', { code: blocker.code })}
+                  </p>
+                  <button
+                    type="button"
+                    className="studio-cr-issue__go"
+                    onClick={() => onNavigate(blocker.step)}
+                  >
+                    {t('goToStep')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="studio-cr-readiness__note studio-cr-readiness__note--ok">
+              {t('restore.ready')}
+            </p>
+          )}
+          <div className="studio-cr-summary__actions">
+            {restore.enabled && onRestore ? (
+              <button
+                type="button"
+                className="studio-form__submit"
+                disabled={publishing}
+                onClick={onRestore}
+              >
+                {publishing ? t('restore.restoring') : t('restore.cta')}
+              </button>
+            ) : null}
+            {restore.enabled ? (
+              <p className="studio-cr-phase-note">{t('restore.ready')}</p>
+            ) : (
+              <p className="studio-cr-phase-note">{t('restore.blocked')}</p>
+            )}
+          </div>
+        </section>
+      ) : null}
+
       {alreadyLive && contract.approval ? (
         <section className="studio-cr-summary__group">
           <h3 className="studio-cr-block__title">{t('publication.approvalTitle')}</h3>
@@ -456,6 +560,28 @@ export default function ContentReviewSummaryStep({
         </div>
       ) : null}
 
+      {needsReapproval ? (
+        <section className="studio-cr-summary__group" role="status">
+          <h3 className="studio-cr-block__title">{t('lifecycle.reapprovalTitle')}</h3>
+          <p className="studio-cr-step__lede">{t('lifecycle.reapprovalBody')}</p>
+        </section>
+      ) : null}
+
+      {canApprove && onApprove && unsaved.length === 0 ? (
+        <div className="studio-cr-summary__actions">
+          <button
+            type="button"
+            className={showPublish ? 'studio-form-page__secondary' : 'studio-form__submit'}
+            disabled={lifecycleBusy || publishing}
+            onClick={onApprove}
+          >
+            {needsReapproval
+              ? t('lifecycle.approveAgain')
+              : t('lifecycle.approveWithoutPublishing')}
+          </button>
+        </div>
+      ) : null}
+
       {showPublish ? (
         <div className="studio-cr-summary__actions">
           <button
@@ -464,7 +590,7 @@ export default function ContentReviewSummaryStep({
             disabled={!gate.enabled}
             onClick={onPublish}
           >
-            {publishing ? t('publication.publishing') : t('publication.publishCta')}
+            {publishing ? t('publication.publishing') : publishCta}
           </button>
           {!gate.enabled && !publishing ? (
             <p className="studio-cr-phase-note">
@@ -477,6 +603,19 @@ export default function ContentReviewSummaryStep({
                     : t('publication.cannotPublishYet')}
             </p>
           ) : null}
+        </div>
+      ) : null}
+
+      {alreadyLive && canTakeOffline && onTakeOffline ? (
+        <div className="studio-cr-summary__actions">
+          <button
+            type="button"
+            className="studio-form-page__secondary"
+            disabled={lifecycleBusy || publishing}
+            onClick={onTakeOffline}
+          >
+            {t('lifecycle.takeOffline')}
+          </button>
         </div>
       ) : null}
 

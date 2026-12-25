@@ -194,7 +194,7 @@ describe('studio home creator and management tabs', () => {
     assert.equal(en.home.tabRecipes, 'My Recipes');
     assert.equal(en.home.tabManage, 'Content Management');
     assert.equal(en.home.manageTitle, 'Inigo content management');
-    assert.equal(he.create.contentReviewTitle, 'אישור תוכן');
+    assert.equal(he.create.contentReviewTitle, 'ניהול תרגולים');
     assert.equal(he.create.safetyProfilesTitle, 'פרופילי בטיחות');
     assert.equal(he.create.dailyDiscoveryTitle, 'הגילוי היומי');
     assert.equal(he.create.dailyQuotesTitle, 'המשפט היומי');

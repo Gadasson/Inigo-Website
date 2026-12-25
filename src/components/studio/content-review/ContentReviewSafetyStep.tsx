@@ -8,6 +8,7 @@ import SafetyProfilePicker from '@/components/studio/content-review/SafetyProfil
 import SafetyProfileEditorDialog from '@/components/studio/content-review/SafetyProfileEditorDialog';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
 import {
+  overlayEditorialPermittedActions,
   parseContentReviewApiFailure,
   type ContentReviewPermissions,
   type ContentReviewReadinessReport,
@@ -25,7 +26,6 @@ import {
 } from '@/lib/api/studioContentReviewSafety';
 import {
   assignmentTitle,
-  canAssignSafetyProfiles,
   canViewSafetyDrafts,
   isSafetyAssignmentSelectionDirty,
   mergeAttachedProfileIds,
@@ -41,7 +41,6 @@ import {
 } from '@/lib/studio/contentReviewSafetyUx';
 import {
   canApproveSafetyProfiles,
-  canConfirmSafetyReview,
   canEditSafetyDrafts,
 } from '@/lib/studio/contentReviewEditor';
 import {
@@ -49,12 +48,20 @@ import {
   sessionConcurrencyTokenFromSafety,
 } from '@/lib/studio/contentReviewWorkspace';
 import { formatSessionDate as formatDate } from '@/lib/studio/formatSessionDate';
-import { metadataEditableForLifecycle } from '@/lib/studio/contentReviewMetadataEditor';
+import {
+  isConcurrencyConflict,
+  isPostPublicationReviewStatus,
+  isSafetyReconfirmationRequired,
+  reviewerCanAssignSafety,
+  reviewerCanConfirmSafety,
+  type ContentReviewEditorialSummary,
+} from '@/lib/studio/contentReviewLifecycle';
 
 type Props = {
   sessionId: number | string;
   reviewStatus: ContentReviewStatus;
   editorialStatus?: string | null;
+  editorial?: ContentReviewEditorialSummary | null;
   initialAssignments: ContentReviewSafetyAssignment[];
   initialSafetyState: string | null;
   initialReviewedAt: string | null;
@@ -80,6 +87,7 @@ export default function ContentReviewSafetyStep({
   sessionId,
   reviewStatus,
   editorialStatus,
+  editorial = null,
   initialAssignments,
   initialSafetyState,
   initialReviewedAt,
@@ -119,13 +127,29 @@ export default function ContentReviewSafetyStep({
   const [conflict, setConflict] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [gatedEditorial, setGatedEditorial] = useState(editorial);
 
-  const canAssign = canAssignSafetyProfiles(permissions);
-  const canConfirm = canConfirmSafetyReview(permissions);
+  useEffect(() => {
+    setGatedEditorial(editorial);
+  }, [editorial]);
+
+  const postPublication = isPostPublicationReviewStatus(reviewStatus);
+  const canAssign = reviewerCanAssignSafety({
+    permissions,
+    editorial: gatedEditorial,
+    reviewStatus,
+    editorialStatus,
+  });
+  const canConfirm = reviewerCanConfirmSafety({
+    permissions,
+    editorial: gatedEditorial,
+    reviewStatus,
+    editorialStatus,
+  });
   const canEditDrafts = canEditSafetyDrafts(permissions);
   const canApprove = canApproveSafetyProfiles(permissions);
   const canPreviewDrafts = canViewSafetyDrafts(permissions);
-  const pendingOnly = metadataEditableForLifecycle(reviewStatus, editorialStatus);
+  const pendingOnly = canAssign || canConfirm;
   const dirty = isSafetyAssignmentSelectionDirty(selectedIds, baselineIds);
   const stepDirty = isSafetyStepDirty({
     assignmentDirty: dirty,
@@ -227,6 +251,9 @@ export default function ContentReviewSafetyStep({
   const applyServerSafety = useCallback(
     (payload: SessionSafetyResponse, options?: { preserveLocalSelection?: boolean }) => {
       const serverIds = payload.assignments.map((item) => item.profile_id);
+      setGatedEditorial((current) =>
+        overlayEditorialPermittedActions(current ?? editorial, payload.permitted_actions),
+      );
       setAssignments(payload.assignments);
       setSafetyState(payload.safety_review_state);
       setReviewedAt(payload.safety_reviewed_at);
@@ -251,7 +278,7 @@ export default function ContentReviewSafetyStep({
         session_updated_at: sessionConcurrencyTokenFromSafety(payload),
       });
     },
-    [baselineIds, onSafetyUpdated, selectedIds],
+    [baselineIds, editorial, onSafetyUpdated, selectedIds],
   );
 
   const mergeApproveAndAttach = useCallback(
@@ -321,7 +348,7 @@ export default function ContentReviewSafetyStep({
   }
 
   async function saveAssignments() {
-    if (!canAssign || !pendingOnly) return;
+    if (!canAssign || !pendingOnly || postPublication) return;
     setBusy(true);
     setError(null);
     setConflict(false);
@@ -340,7 +367,12 @@ export default function ContentReviewSafetyStep({
       applyServerSafety({ ...payload, assignments: hydratedAssignments });
     } catch (err) {
       const failure = parseContentReviewApiFailure(err);
-      if (failure.status === 409) setConflict(true);
+      if (isSafetyReconfirmationRequired(failure)) {
+        setConflict(false);
+        setError(t('safety.liveConfirmRequired'));
+        return;
+      }
+      if (isConcurrencyConflict(failure)) setConflict(true);
       setError(failure.detail);
     } finally {
       setBusy(false);
@@ -348,7 +380,8 @@ export default function ContentReviewSafetyStep({
   }
 
   async function confirmSafety() {
-    if (!canConfirm || !pendingOnly || dirty) return;
+    if (!canConfirm || !pendingOnly) return;
+    if (!postPublication && dirty) return;
     if (approval !== 'approved') return;
     setBusy(true);
     setError(null);
@@ -358,7 +391,10 @@ export default function ContentReviewSafetyStep({
       if (!token) throw new Error('Authentication required.');
       const payload = await confirmSessionSafety(
         sessionId,
-        { expected_catalog_revision: catalogRevision },
+        {
+          expected_catalog_revision: catalogRevision,
+          ...(postPublication ? { profile_ids: selectedIds } : {}),
+        },
         token,
       );
       const hydratedAssignments = await fillMissingTitles(payload.assignments, token);
@@ -366,7 +402,13 @@ export default function ContentReviewSafetyStep({
       setConfirmOpen(false);
     } catch (err) {
       const failure = parseContentReviewApiFailure(err);
-      if (failure.status === 409) setConflict(true);
+      if (isSafetyReconfirmationRequired(failure)) {
+        setConflict(false);
+        setConfirmOpen(true);
+        setError(t('safety.liveConfirmRequired'));
+        return;
+      }
+      if (isConcurrencyConflict(failure)) setConflict(true);
       setError(failure.detail);
     } finally {
       setBusy(false);
@@ -433,9 +475,14 @@ export default function ContentReviewSafetyStep({
   }
 
   const reviewedDate = formatDate(reviewedAt ?? undefined, locale);
-  const showSave = canAssign && pendingOnly && dirty;
+  const showSave = canAssign && pendingOnly && dirty && !postPublication;
   const showConfirm =
-    canConfirm && pendingOnly && uxState === 'awaiting_confirmation' && approval === 'approved';
+    canConfirm &&
+    pendingOnly &&
+    approval === 'approved' &&
+    (postPublication
+      ? dirty || uxState === 'awaiting_confirmation'
+      : uxState === 'awaiting_confirmation');
   const showChoose = canAssign && pendingOnly && uxState === 'no_assignment';
   const showAdd = canAssign && pendingOnly && selectedIds.length > 0;
   const showDiscard = dirty;
@@ -466,7 +513,9 @@ export default function ContentReviewSafetyStep({
                 : uxState === 'no_assignment'
                   ? t('safety.chooseGuidance')
                   : uxState === 'unsaved_changes'
-                    ? t('safety.saveChanges')
+                    ? postPublication
+                      ? t('safety.liveUnsaved')
+                      : t('safety.saveChanges')
                     : uxState === 'invalid_assignment'
                       ? t('safety.invalidAssignment')
                       : t('safety.confirmReview')}
@@ -475,8 +524,11 @@ export default function ContentReviewSafetyStep({
 
       {!pendingOnly ? (
         <p className="studio-form__error" role="alert">
-          {t('safety.lifecycleBlocked')}
+          {postPublication ? t('safety.liveReadOnly') : t('safety.lifecycleBlocked')}
         </p>
+      ) : null}
+      {postPublication && pendingOnly ? (
+        <p className="studio-cr-phase-note">{t('safety.liveConfirmRequired')}</p>
       ) : null}
 
       {error ? (
@@ -695,7 +747,7 @@ export default function ContentReviewSafetyStep({
         profileId={editorProfileId}
         sessionId={sessionId}
         canApprove={canApprove}
-        canAttachToSession={canAssign && pendingOnly}
+        canAttachToSession={canAssign && pendingOnly && !postPublication}
         registerDirty={setEditorDirty}
         onClose={() => setEditorOpen(false)}
         onSaved={(detail) => {
@@ -725,8 +777,8 @@ export default function ContentReviewSafetyStep({
 
       <StudioConfirmDialog
         open={confirmOpen}
-        title={t('safety.confirmTitle')}
-        message={t('safety.confirmBody')}
+        title={postPublication ? t('safety.liveConfirmTitle') : t('safety.confirmTitle')}
+        message={postPublication ? t('safety.liveConfirmBody') : t('safety.confirmBody')}
         cancelLabel={t('safety.close')}
         confirmLabel={t('safety.confirmReview')}
         confirmBusy={busy}

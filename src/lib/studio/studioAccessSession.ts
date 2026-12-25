@@ -1,4 +1,8 @@
-import { STUDIO_BOOTSTRAP_PATH, type ParsedStudioAccess } from '@/lib/api/studioBootstrap';
+import {
+  STUDIO_BOOTSTRAP_PATH,
+  parsedStudioAccessEqual,
+  type ParsedStudioAccess,
+} from '@/lib/api/studioBootstrap';
 import { StudioApiError } from '@/lib/api/studioApiClient';
 
 export type StudioCheckPhase = 'idle' | 'loading' | 'connected' | 'denied' | 'offline' | 'error';
@@ -15,12 +19,19 @@ export type StudioAccessSession = {
   message: string | null;
   timedOut: boolean;
   refreshInFlight: boolean;
+  /**
+   * In-memory timestamp of the last successful bootstrap for `userId`.
+   * Never persisted. Cleared on sign-out, account switch, and failed checks
+   * that leave the previous grant.
+   */
+  lastSuccessfulBootstrapAt: number | null;
 };
 
 export type StudioAccessFailureKind = 'network' | 'auth' | 'forbidden' | 'error';
 
 export const STUDIO_ACCESS_DENIED_MESSAGE = 'This account is not an approved Studio creator.';
 export const STUDIO_BOOTSTRAP_TIMEOUT_MS = 12_000;
+export const STUDIO_BOOTSTRAP_FRESHNESS_MS = 5 * 60 * 1000;
 
 export class StudioBootstrapTimeoutError extends Error {
   constructor() {
@@ -40,6 +51,7 @@ export function createStudioAccessSession(): StudioAccessSession {
     message: null,
     timedOut: false,
     refreshInFlight: false,
+    lastSuccessfulBootstrapAt: null,
   };
 }
 
@@ -54,6 +66,7 @@ export function signOutStudioAccess(state: StudioAccessSession, generation: numb
     message: null,
     timedOut: false,
     refreshInFlight: false,
+    lastSuccessfulBootstrapAt: null,
   };
 }
 
@@ -73,6 +86,7 @@ export function beginStudioAccessRefresh(
     message: clearForLoad ? null : state.message,
     timedOut: clearForLoad ? false : state.timedOut,
     refreshInFlight: true,
+    lastSuccessfulBootstrapAt: clearForLoad ? null : state.lastSuccessfulBootstrapAt,
   };
 }
 
@@ -91,9 +105,11 @@ export function applyStudioAccessSuccess(
     access: ParsedStudioAccess;
     gratitudeStepSupported?: boolean;
     photoStepSupported?: boolean;
+    now?: number;
   },
 ): StudioAccessSession {
   if (!isCurrentStudioAccessResult(state, result)) return state;
+  const lastSuccessfulBootstrapAt = result.now ?? Date.now();
   if (!result.access.enabled) {
     return {
       ...state,
@@ -104,17 +120,23 @@ export function applyStudioAccessSuccess(
       message: STUDIO_ACCESS_DENIED_MESSAGE,
       timedOut: false,
       refreshInFlight: false,
+      lastSuccessfulBootstrapAt,
     };
   }
+  const access =
+    state.access && parsedStudioAccessEqual(state.access, result.access)
+      ? state.access
+      : result.access;
   return {
     ...state,
     phase: 'connected',
-    access: result.access,
+    access,
     gratitudeStepSupported: result.gratitudeStepSupported === true,
     photoStepSupported: result.photoStepSupported === true,
     message: null,
     timedOut: false,
     refreshInFlight: false,
+    lastSuccessfulBootstrapAt,
   };
 }
 
@@ -153,6 +175,7 @@ export function applyStudioAccessFailure(
       message: result.message || STUDIO_ACCESS_DENIED_MESSAGE,
       timedOut: false,
       refreshInFlight: false,
+      lastSuccessfulBootstrapAt: null,
     };
   }
 
@@ -166,6 +189,7 @@ export function applyStudioAccessFailure(
       message: result.message,
       timedOut: result.timedOut === true,
       refreshInFlight: false,
+      lastSuccessfulBootstrapAt: null,
     };
   }
 
@@ -178,6 +202,7 @@ export function applyStudioAccessFailure(
     message: result.message,
     timedOut: false,
     refreshInFlight: false,
+    lastSuccessfulBootstrapAt: null,
   };
 }
 
@@ -202,16 +227,42 @@ export function planStudioForbiddenRefresh(input: {
   return { action: 'start', replay: false };
 }
 
+export function studioBootstrapIsFresh(input: {
+  userId: string | null;
+  lastSuccessfulBootstrapAt: number | null;
+  now: number;
+  freshnessMs?: number;
+}): boolean {
+  if (!input.userId) return false;
+  if (input.lastSuccessfulBootstrapAt == null) return false;
+  const freshnessMs = input.freshnessMs ?? STUDIO_BOOTSTRAP_FRESHNESS_MS;
+  const age = input.now - input.lastSuccessfulBootstrapAt;
+  return age >= 0 && age < freshnessMs;
+}
+
 export function shouldStartFocusRefresh(input: {
   visibilityState: 'visible' | 'hidden';
   signedIn: boolean;
   refreshInFlight: boolean;
   phase: StudioCheckPhase;
+  userId?: string | null;
+  lastSuccessfulBootstrapAt?: number | null;
+  now?: number;
 }): boolean {
   if (input.visibilityState !== 'visible') return false;
   if (!input.signedIn) return false;
   if (input.refreshInFlight) return false;
   if (input.phase === 'idle' || input.phase === 'loading') return false;
+  if (
+    (input.phase === 'connected' || input.phase === 'denied') &&
+    studioBootstrapIsFresh({
+      userId: input.userId ?? null,
+      lastSuccessfulBootstrapAt: input.lastSuccessfulBootstrapAt ?? null,
+      now: input.now ?? Date.now(),
+    })
+  ) {
+    return false;
+  }
   return true;
 }
 

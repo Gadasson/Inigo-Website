@@ -29,6 +29,14 @@ export function useGuidedSessionInstructorSearch(
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const accessRef = useRef(access);
+  accessRef.current = access;
+  const accessKey = [
+    access.canCreate ? '1' : '0',
+    access.instructorSearchPath ?? '',
+    access.listScopeParam ?? '',
+    access.platformDisplayName,
+  ].join('|');
 
   const runSearch = useCallback(
     async (nextQuery: string) => {
@@ -41,7 +49,9 @@ export function useGuidedSessionInstructorSearch(
       setErrorStatus(null);
       try {
         const token = await getIdToken();
-        const rows = await search(access, {
+        // accessKey tracks the grant fields that affect this request.
+        void accessKey;
+        const rows = await search(accessRef.current, {
           q: nextQuery,
           locale,
           token,
@@ -58,7 +68,7 @@ export function useGuidedSessionInstructorSearch(
         if (requestId === requestIdRef.current) setLoading(false);
       }
     },
-    [access, getIdToken, locale, search],
+    [accessKey, getIdToken, locale, search],
   );
 
   useEffect(() => {
