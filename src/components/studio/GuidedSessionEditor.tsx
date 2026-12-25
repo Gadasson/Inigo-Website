@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
+import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import {
   getGuidedSession,
   updateGuidedSessionDraft,
@@ -64,6 +65,11 @@ import {
 import GuidedSessionFormFields from '@/components/studio/GuidedSessionFormFields';
 import CreatorWorkspace from '@/components/studio/workspace/CreatorWorkspace';
 import WorkspaceOverview from '@/components/studio/workspace/WorkspaceOverview';
+import GuidedSessionOwnershipIndicator from '@/components/studio/guided-session/GuidedSessionOwnershipIndicator';
+import {
+  sessionOwnershipIsLocked,
+  shouldShowOwnershipIndicator,
+} from '@/lib/studio/guidedSessionOnBehalf';
 
 const GuidedSessionWorkspaceTabs = dynamic(
   () => import('@/components/studio/guided-session/GuidedSessionWorkspaceTabs'),
@@ -104,6 +110,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { getIdToken } = useAuth();
+  const { guidedSessionOnBehalf, refresh } = useStudioAccess();
   const locale = useLocale();
   const t = useTranslations('editor');
   const ts = useTranslations('status');
@@ -276,6 +283,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           const status = err instanceof StudioApiError ? err.status : null;
           setLoadErrorStatus(status);
           if (status === 403) {
+            refresh();
             setLoadError(t('sessionUnavailable'));
           } else if (status === 404) {
             setLoadError(t('sessionNotFound'));
@@ -295,7 +303,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [sessionId, getIdToken, t]);
+  }, [sessionId, getIdToken, t, refresh]);
 
   useEffect(() => {
     if (!session || !taxonomy) return;
@@ -484,6 +492,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           setTimeSuitabilityError(fieldErrors.time_suitability);
           setSaveError(null);
         } else if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
+          if (err.status === 403) refresh();
           setSaveError(t('noAccessEdit'));
         } else {
           setSaveError(parseStudioApiError(err));
@@ -493,7 +502,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     }, AUTOSAVE_MS);
 
     return () => window.clearTimeout(timer);
-  }, [form, baseline, isReady, saveMode, sessionId, getIdToken, t, taxonomy, session]);
+  }, [form, baseline, isReady, saveMode, sessionId, getIdToken, t, taxonomy, session, refresh]);
 
   const sessionPhase = studioSessionPhase(
     session ? { status: session.status, is_available: session.is_available } : { status },
@@ -621,6 +630,14 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
         </section>
       ) : null}
 
+      {shouldShowOwnershipIndicator(session) ? (
+        <GuidedSessionOwnershipIndicator
+          ownership={session.ownership}
+          platformDisplayName={guidedSessionOnBehalf.platformDisplayName}
+          fallbackInstructorName={form.instructor}
+        />
+      ) : null}
+
       {activeSection === 'overview' ? (
         <WorkspaceOverview
           title={form.title}
@@ -661,7 +678,11 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
             taxonomyLoading={taxonomyLoading}
             taxonomyError={taxonomyError}
             disabled={!canEditDraft && !canEditLiveMetadata}
-            isFieldDisabled={(field) => isGuidedSessionFieldDisabled(field, capabilities)}
+            instructorLocked={sessionOwnershipIsLocked(session)}
+            isFieldDisabled={(field) =>
+              (field === 'instructor' && sessionOwnershipIsLocked(session)) ||
+              isGuidedSessionFieldDisabled(field, capabilities)
+            }
             timeSuitabilityError={timeSuitabilityError}
             categoryChangeNotice={
               form.usesLibraryTopics &&
@@ -698,6 +719,11 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
             isGuidedSessionMediaBlockingPublish(mediaActivity) ||
             saveState === 'saving' ||
             saveState === 'error'
+          }
+          submitForApproval={
+            session.created_on_behalf === true ||
+            session.ownership?.kind === 'instructor' ||
+            session.ownership?.kind === 'platform'
           }
         />
       ) : null}

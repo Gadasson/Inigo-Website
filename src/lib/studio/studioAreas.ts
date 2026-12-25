@@ -117,7 +117,12 @@ const HOME_TAB_CAPABILITY = {
 
 type StudioHomeAccess = Pick<
   ParsedStudioAccess,
-  'enabled' | 'capabilities' | 'dailyDiscovery' | 'dailyQuotes' | 'contentReview'
+  | 'enabled'
+  | 'capabilities'
+  | 'dailyDiscovery'
+  | 'dailyQuotes'
+  | 'contentReview'
+  | 'guidedSessionOnBehalf'
 >;
 
 export function hasStudioContentManagementAccess(
@@ -136,7 +141,7 @@ export function defaultStudioHomeTab(
   access: StudioHomeAccess | null | undefined,
 ): StudioHomeTab {
   if (!access?.enabled) return 'create';
-  if (areasForCapabilities(access.capabilities).length > 0) return 'create';
+  if (areasForStudioHome(access).length > 0) return 'create';
   if (hasStudioContentManagementAccess(access)) return 'manage';
   return 'create';
 }
@@ -159,7 +164,11 @@ export function resolveStudioHomeTab(
     if (hasDailyDiscoveryStudioAccess(access)) return 'daily-discovery';
     return defaultStudioHomeTab(access);
   }
-  if (requested === 'sessions' || requested === 'challenges' || requested === 'recipes') {
+  if (requested === 'sessions') {
+    if (shouldLoadGuidedSessionsWorkspace(access)) return 'sessions';
+    return defaultStudioHomeTab(access);
+  }
+  if (requested === 'challenges' || requested === 'recipes') {
     if (shouldLoadStudioArea(HOME_TAB_CAPABILITY[requested], access)) return requested;
   }
   return defaultStudioHomeTab(access);
@@ -173,11 +182,42 @@ export function areasForCapabilities(capabilities: StudioCapabilities): StudioAr
   return STUDIO_AREAS.filter((area) => capabilities[area.capability] === true);
 }
 
+export function areasForStudioHome(
+  access: Pick<ParsedStudioAccess, 'capabilities' | 'guidedSessionOnBehalf'> | null | undefined,
+): StudioAreaDefinition[] {
+  const areas = areasForCapabilities(access?.capabilities ?? {
+    guided_sessions: false,
+    challenges: false,
+    recipes: false,
+  });
+  if (
+    access?.guidedSessionOnBehalf?.canCreate === true &&
+    !areas.some((area) => area.capability === GUIDED_SESSIONS_CAPABILITY)
+  ) {
+    const guided = STUDIO_AREAS.find((area) => area.capability === GUIDED_SESSIONS_CAPABILITY);
+    return guided ? [guided, ...areas] : areas;
+  }
+  return areas;
+}
+
 export function shouldLoadStudioArea(
   capability: StudioCapabilityId,
   access: Pick<ParsedStudioAccess, 'enabled' | 'capabilities'> | null | undefined,
 ): boolean {
   return hasStudioCapability(access, capability);
+}
+
+export function shouldLoadGuidedSessionsWorkspace(
+  access:
+    | Pick<ParsedStudioAccess, 'enabled' | 'capabilities' | 'guidedSessionOnBehalf'>
+    | null
+    | undefined,
+): boolean {
+  if (!access?.enabled) return false;
+  return (
+    hasStudioCapability(access, GUIDED_SESSIONS_CAPABILITY) ||
+    access.guidedSessionOnBehalf?.canCreate === true
+  );
 }
 
 export type StudioHomeView = {
@@ -201,7 +241,12 @@ export function studioHomeView(
   access:
     | Pick<
         ParsedStudioAccess,
-        'enabled' | 'capabilities' | 'dailyDiscovery' | 'dailyQuotes' | 'contentReview'
+        | 'enabled'
+        | 'capabilities'
+        | 'dailyDiscovery'
+        | 'dailyQuotes'
+        | 'contentReview'
+        | 'guidedSessionOnBehalf'
       >
     | null
     | undefined,
@@ -232,7 +277,7 @@ export function studioHomeView(
       showNeutralEmpty: false,
     };
   }
-  const areas = areasForCapabilities(access.capabilities);
+  const areas = areasForStudioHome(access);
   const showDailyDiscovery = hasDailyDiscoveryStudioAccess(access);
   const showDailyQuotes = hasDailyQuotesStudioAccess(access);
   const showContentReview = hasContentReviewStudioAccess(access);

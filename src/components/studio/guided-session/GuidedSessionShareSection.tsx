@@ -39,6 +39,7 @@ type Props = {
   isAvailable: boolean;
   readiness: WorkspaceReadiness;
   mediaBusy?: boolean;
+  submitForApproval?: boolean;
   onSessionPublished: (session: StudioGuidedSession) => void;
   onSessionResubmitted?: (session: StudioGuidedSession) => void;
 };
@@ -55,6 +56,7 @@ export default function GuidedSessionShareSection({
   isAvailable,
   readiness,
   mediaBusy = false,
+  submitForApproval = false,
   onSessionPublished,
   onSessionResubmitted,
 }: Props) {
@@ -371,11 +373,17 @@ export default function GuidedSessionShareSection({
   return (
     <section className="creator-workspace__section" aria-labelledby="workspace-publish-heading">
       <h2 id="workspace-publish-heading" className="creator-workspace__section-title">
-        {t('readyTitle')}
+        {submitForApproval ? t('readyTitleApproval') : t('readyTitle')}
       </h2>
 
       <p className="creator-workspace__section-lede">
-        {publishable ? t('readyLede') : t('notReadyLede')}
+        {publishable
+          ? submitForApproval
+            ? t('readyLedeApproval')
+            : t('readyLede')
+          : submitForApproval
+            ? t('notReadyLedeApproval')
+            : t('notReadyLede')}
       </p>
 
       <WorkspaceReadinessChecklist readiness={readiness} />
@@ -413,7 +421,7 @@ export default function GuidedSessionShareSection({
             disabled={!publishable || publishing}
             onClick={onPublishClick}
           >
-            {publishable ? t('publish') : t('completeFirst')}
+            {publishable ? (submitForApproval ? t('publishApproval') : t('publish')) : t('completeFirst')}
           </button>
         </div>
       ) : null}
@@ -421,12 +429,12 @@ export default function GuidedSessionShareSection({
       {confirmOpen ? (
         <StudioConfirmDialog
           open={confirmOpen}
-          title={t('confirmTitle')}
-          message={t('confirmText')}
+          title={submitForApproval ? t('confirmTitleApproval') : t('confirmTitle')}
+          message={submitForApproval ? t('confirmTextApproval') : t('confirmText')}
           cancelLabel={t('cancel')}
-          confirmLabel={t('publish')}
+          confirmLabel={submitForApproval ? t('publishApproval') : t('publish')}
           confirmBusy={publishing}
-          confirmBusyLabel={t('publishing')}
+          confirmBusyLabel={submitForApproval ? t('publishingApproval') : t('publishing')}
           onCancel={onCancelConfirm}
           onConfirm={() => void onConfirmPublish()}
         />

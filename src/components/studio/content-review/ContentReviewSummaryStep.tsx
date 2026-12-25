@@ -7,7 +7,8 @@ import type {
   ContentReviewSessionDetail,
 } from '@/lib/api/studioContentReview';
 import {
-  creatorDisplayName,
+  contentReviewPracticeLeadName,
+  contentReviewUploaderName,
   flowStateLabelKey,
   formatContentReviewDuration,
   reviewStatusLabelKey,
@@ -156,7 +157,12 @@ export default function ContentReviewSummaryStep({
   const unsaved = unsavedPublicationSections(workspace);
   const completed = completedRequirementKeys(detail);
   const title = detail.creator_metadata.title?.trim() || t('untitled');
-  const creator = creatorDisplayName(detail.creator);
+  const practiceLead = contentReviewPracticeLeadName({
+    instructor_summary: detail.instructor_summary,
+    creator_metadata: detail.creator_metadata,
+    creator: detail.creator,
+  });
+  const uploadedBy = contentReviewUploaderName({ uploaded_by: detail.uploaded_by });
   const duration = formatContentReviewDuration(
     detail.creator_metadata.duration_minutes,
     detail.creator_metadata.duration_seconds,
@@ -215,11 +221,13 @@ export default function ContentReviewSummaryStep({
       <section className="studio-cr-summary__identity" aria-label={t('publication.identityAria')}>
         <h3 className="studio-cr-block__title">{title}</h3>
         <p className="studio-cr-summary__meta">
-          {[creator || null, duration, languageLabel].filter(Boolean).join(' · ')}
+          {[practiceLead || null, duration, languageLabel].filter(Boolean).join(' · ')}
         </p>
       </section>
 
       <dl className="studio-cr-meta">
+        <MetaRow label={t('leadsPractice')} value={practiceLead || t('instructorUnknown')} />
+        {uploadedBy ? <MetaRow label={t('uploadedByLabel')} value={uploadedBy} /> : null}
         <MetaRow label={t('fields.reviewStatus')} value={t(reviewStatusLabelKey(detail.review_status))} />
         {editorialStatus ? (
           <MetaRow

@@ -32,7 +32,8 @@ import {
 import type { EditorialMetadataResponse } from '@/lib/api/studioContentReviewEditorial';
 import type { PracticeFlowResponse } from '@/lib/api/studioContentReviewEditorial';
 import {
-  creatorDisplayName,
+  contentReviewPracticeLeadName,
+  contentReviewUploaderName,
   formatContentReviewDuration,
   humanizeToken,
   resolveContentReviewReturnTo,
@@ -702,7 +703,12 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
   ]);
 
   const title = detail?.creator_metadata.title?.trim() || t('untitled');
-  const creator = creatorDisplayName(detail?.creator);
+  const practiceLead = contentReviewPracticeLeadName({
+    instructor_summary: detail?.instructor_summary,
+    creator_metadata: detail?.creator_metadata,
+    creator: detail?.creator,
+  });
+  const uploadedBy = contentReviewUploaderName({ uploaded_by: detail?.uploaded_by });
   const lastReviewer = assignedLastReviewerLabel(
     { editorial: detail?.editorial },
     t('actors.teamFallback'),
@@ -732,7 +738,8 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
             <p className="studio-cr-empty-inline">{t('noDescription')}</p>
           )}
           <dl className="studio-cr-meta">
-            <MetaRow label={t('fields.instructor')} value={meta.instructor} />
+            <MetaRow label={t('leadsPractice')} value={practiceLead || meta.instructor} />
+            {uploadedBy ? <MetaRow label={t('uploadedByLabel')} value={uploadedBy} /> : null}
             <MetaRow label={t('fields.duration')} value={duration} />
             <MetaRow label={t('fields.language')} value={languageLabel} />
             <MetaRow label={t('fields.difficulty')} value={humanizeToken(meta.difficulty)} />
@@ -778,12 +785,14 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
     detail,
     duration,
     handlePublish,
+    practiceLead,
     publishError,
     publishIssues,
     publishing,
     requestStepChange,
     step,
     t,
+    uploadedBy,
     workspaceState,
   ]);
 
@@ -865,7 +874,12 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
           <div className="studio-cr-workspace__identity">
             <h1 className="studio-cr-workspace__title">{title}</h1>
             <p className="studio-cr-workspace__subtitle">
-              {[creator || null, duration, updated ? t('lastUpdated', { date: updated }) : null]
+              {[
+                practiceLead || null,
+                uploadedBy ? t('uploadedBy', { name: uploadedBy }) : null,
+                duration,
+                updated ? t('lastUpdated', { date: updated }) : null,
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </p>

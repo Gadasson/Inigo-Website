@@ -547,7 +547,14 @@
     "statusLive": "חי",
     "statusPublished": "פורסם",
     "statusArchived": "בארכיון",
-    "updatePractice": "עדכון התרגול"
+    "updatePractice": "עדכון התרגול",
+    "ownershipFilterAria": "סינון לפי מדריך",
+    "ownershipFilter": {
+      "mine": "התרגולים שלי",
+      "created_for_others": "תרגולים שהעליתי עבור אחרים",
+      "platform": "תרגולים של איניגו"
+    },
+    "instructorUnknown": "מדריך או מדריכה"
   },
   "createForm": {
     "back": "חזרה לסטודיו",
@@ -556,6 +563,7 @@
     "submit": "יצירת טיוטה",
     "submitBusy": "יוצר…",
     "defaultsNote": "מנחה, סביבה ומוזיקה מוגדרים כרגע לברירות מחדל רגועות — תוכלו לחדד אותם בהמשך.",
+    "defaultsNoteOnBehalf": "סביבה ומוזיקה מוגדרות כרגע לברירות מחדל רגועות — תוכלו לחדד אותן בהמשך.",
     "successTitle": "הטיוטה נוצרה",
     "successBody": "\"{title}\" נשמר כטיוטה. אפשר להמשיך בהגדרה עכשיו, או לחזור מאוחר יותר מהסטודיו.",
     "continueSetup": "המשך בהגדרה",
@@ -570,6 +578,13 @@
     "readyLede": "כל הנדרש מוכן. שלחו לבדיקה כשאתם מוכנים שצוות איניגו יעבור על הסשן.",
     "notReadyLede": "השלימו את הפריטים החסרים לפני השליחה לבדיקה.",
     "publish": "שליחה לבדיקה",
+    "readyTitleApproval": "מוכן לשליחה",
+    "readyLedeApproval": "כל הנדרש מוכן. שלחו לאישור כשאתם מוכנים שצוות איניגו יעבור על התרגול.",
+    "notReadyLedeApproval": "השלימו את הפריטים החסרים לפני השליחה לאישור.",
+    "publishApproval": "שליחה לאישור",
+    "confirmTitleApproval": "לשלוח את התרגול לאישור?",
+    "confirmTextApproval": "התרגול יישלח לצוות איניגו לאישור. אחרי השליחה לא ניתן לערוך את התוכן. הוא יופיע בציבור רק לאחר הפרסום.",
+    "publishingApproval": "שולחים לאישור…",
     "completeFirst": "השלימו קודם את הפריטים הנדרשים",
     "confirmTitle": "לשלוח את הסשן לבדיקה?",
     "confirmText": "הסשן יישלח לצוות איניגו לבדיקה. אחרי השליחה לא ניתן לערוך את התוכן. לאחר האישור הסשן יופיע בספריית איניגו ותוכלו לשתף את הקישור הציבורי.",
@@ -1343,6 +1358,10 @@
     "backToQueue": "חזרה לתור האישור",
     "queueTitle": "אישור תוכן",
     "queueLede": "בדיקה של תרגולים מודרכים שהוגשו לפרסום.",
+    "leadsPractice": "מוביל/ה את התרגול",
+    "uploadedByLabel": "הועלה על ידי",
+    "uploadedBy": "הועלה על ידי {name}",
+    "instructorUnknown": "מדריך או מדריכה",
     "filtersAria": "מסנני התור",
     "filterSearch": "חיפוש",
     "filterSearchPlaceholder": "חיפוש לפי כותרת",
@@ -2104,5 +2123,31 @@
       "he": "עברית",
       "en": "אנגלית"
     }
+  },
+  "onBehalf": {
+    "whoFor": "עבור מי התרגול הזה?",
+    "option": {
+      "self": "עבורי",
+      "instructor": "עבור מדריך או מדריכה אחרים",
+      "platform": "עבור איניגו"
+    },
+    "selectInstructor": "בחירת מדריך או מדריכה",
+    "searchPlaceholder": "חיפוש לפי שם...",
+    "searchLoading": "מחפשים…",
+    "searchIdle": "אפשר להתחיל להקליד שם כדי למצוא מדריך או מדריכה.",
+    "searchEmpty": "לא נמצאו מדריכים או מדריכות בשם הזה.",
+    "searchRetry": "נסו שוב",
+    "instructorRequired": "יש לבחור מדריך או מדריכה לפני יצירת הטיוטה.",
+    "changeSelection": "שינוי הבחירה",
+    "instructorAssigned": "לאחר הפרסום, התרגול יופיע בפרופיל של {name} ובספריית התרגולים.",
+    "instructorAssignedUnlinked": "התרגול ישויך ל{name} וינוהל על ידי איניגו.",
+    "visibilityAfterPublish": "התרגול יופיע בציבור רק לאחר הפרסום.",
+    "platformAssigned": "התרגול ישויך לספריית התוכן של איניגו.",
+    "indicatorInstructor": "יוצרים עבור {name}",
+    "indicatorPlatform": "יוצרים עבור איניגו",
+    "recoveryTitle": "יצירה עבור מישהו אחר אינה זמינה כרגע",
+    "recoveryBody": "הפרטים שמילאתם עדיין כאן. אפשר להמשיך את התרגול כתרגול שלכם, או להתחבר מחדש אם הגישה אמורה להישאר.",
+    "recoveryBodyNoSelf": "הפרטים שמילאתם עדיין כאן. אפשר להתחבר מחדש אם הגישה אמורה להישאר.",
+    "recoveryContinueSelf": "להמשיך עבורי"
   }
 }

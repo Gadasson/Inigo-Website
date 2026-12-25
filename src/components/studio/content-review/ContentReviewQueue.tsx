@@ -16,7 +16,8 @@ import {
   CONTENT_REVIEW_LIFECYCLE_FILTER_OPTIONS,
   CONTENT_REVIEW_SEARCH_DEBOUNCE_MS,
   contentReviewQueueHref,
-  creatorDisplayName,
+  contentReviewPracticeLeadName,
+  contentReviewUploaderName,
   flowStateLabelKey,
   formatContentReviewDuration,
   overallReadinessLabelKey,
@@ -296,7 +297,11 @@ export default function ContentReviewQueue() {
             <ul className="studio-cr-queue">
               {rows.map((row) => {
                 const thumb = row.thumbnail_display_url || row.thumbnail_url;
-                const creator = creatorDisplayName(row.creator);
+                const practiceLead = contentReviewPracticeLeadName({
+                  instructor_summary: row.instructor_summary,
+                  creator: row.creator,
+                });
+                const uploadedBy = contentReviewUploaderName({ uploaded_by: row.uploaded_by });
                 const duration = formatContentReviewDuration(
                   row.duration_minutes,
                   row.duration_seconds,
@@ -345,7 +350,8 @@ export default function ContentReviewQueue() {
                         </div>
                         <p className="studio-cr-queue__meta">
                           {[
-                            creator || null,
+                            practiceLead || null,
+                            uploadedBy ? t('uploadedBy', { name: uploadedBy }) : null,
                             duration,
                             row.language === 'he'
                               ? t('languageHe')

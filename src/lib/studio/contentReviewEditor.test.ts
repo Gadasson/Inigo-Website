@@ -14,6 +14,8 @@ import {
   canPublishContentReview,
   canReviewContent,
   contentReviewQueueHref,
+  contentReviewPracticeLeadName,
+  contentReviewUploaderName,
   creatorDisplayName,
   formatContentReviewDuration,
   parseContentReviewQueueSearchParams,
@@ -362,6 +364,15 @@ describe('content review helpers', () => {
       }),
       'noa',
     );
+    assert.equal(
+      contentReviewPracticeLeadName({
+        instructor_summary: { display_name: 'Legacy Instructor', instructor: 'Legacy Instructor' },
+        creator_metadata: { instructor: 'Admin' },
+        creator: null,
+      }),
+      'Legacy Instructor',
+    );
+    assert.equal(contentReviewUploaderName({ uploaded_by: { display_name: 'Studio Admin' } }), 'Studio Admin');
     assert.equal(formatContentReviewDuration(10, 600), '10:00');
     assert.equal(formatContentReviewDuration(null, 95), '1:35');
     assert.equal(parseContentReviewStep('safety'), 'safety');

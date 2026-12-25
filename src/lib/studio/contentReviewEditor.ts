@@ -4,6 +4,7 @@ import type {
   ContentReviewQueueParams,
   ContentReviewStatus,
 } from '@/lib/api/studioContentReview';
+
 import {
   hasContentReviewStudioAccess,
   type ContentReviewStudioAccess,
@@ -98,6 +99,27 @@ export function creatorDisplayName(creator: ContentReviewCreator | null | undefi
   const email = creator.email?.trim();
   if (email) return email;
   return '';
+}
+
+export function contentReviewPracticeLeadName(input: {
+  instructor_summary?: { display_name?: string | null; instructor?: string | null } | null;
+  creator_metadata?: { instructor?: string | null } | null;
+  creator?: ContentReviewCreator | null;
+}): string {
+  const fromSummary =
+    input.instructor_summary?.display_name?.trim() ||
+    input.instructor_summary?.instructor?.trim() ||
+    '';
+  if (fromSummary) return fromSummary;
+  const fromMetadata = input.creator_metadata?.instructor?.trim() || '';
+  if (fromMetadata) return fromMetadata;
+  return creatorDisplayName(input.creator);
+}
+
+export function contentReviewUploaderName(input: {
+  uploaded_by?: { display_name?: string | null } | null;
+}): string {
+  return input.uploaded_by?.display_name?.trim() || '';
 }
 
 export function formatContentReviewDuration(

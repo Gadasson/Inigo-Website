@@ -179,13 +179,15 @@ export default function CreatorHome() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const t = useTranslations();
-  const { enabled, capabilities, dailyDiscovery, dailyQuotes, contentReview } = useStudioAccess();
+  const { enabled, capabilities, dailyDiscovery, dailyQuotes, contentReview, guidedSessionOnBehalf } =
+    useStudioAccess();
   const home = studioHomeView({
     enabled,
     capabilities,
     dailyDiscovery,
     dailyQuotes,
     contentReview,
+    guidedSessionOnBehalf,
   });
   const visibleTab: StudioHomeTab = resolveStudioHomeTab(searchParams.get('tab'), {
     enabled,
@@ -193,6 +195,7 @@ export default function CreatorHome() {
     dailyDiscovery,
     dailyQuotes,
     contentReview,
+    guidedSessionOnBehalf,
   });
   const createTabVisible = home.areas.length > 0;
   const sessionsTabVisible = home.showSessionList;

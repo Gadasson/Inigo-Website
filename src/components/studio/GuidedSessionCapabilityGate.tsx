@@ -2,24 +2,24 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { GUIDED_SESSIONS_CAPABILITY } from '@/lib/api/studioBootstrap';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
-import { shouldLoadStudioArea } from '@/lib/studio/studioAreas';
+import { shouldLoadGuidedSessionsWorkspace } from '@/lib/studio/studioAreas';
 
 /**
  * Blocks every guided-session screen, including a direct URL, until the
  * parsed capability allows it. Children stay unmounted, so they do not fetch.
  */
 export default function GuidedSessionCapabilityGate({ children }: { children: React.ReactNode }) {
-  const { status, enabled, capabilities } = useStudioAccess();
+  const { status, enabled, capabilities, guidedSessionOnBehalf } = useStudioAccess();
   const t = useTranslations('capability');
 
   if (status.state !== 'connected' || !enabled) return null;
 
   if (
-    !shouldLoadStudioArea(GUIDED_SESSIONS_CAPABILITY, {
+    !shouldLoadGuidedSessionsWorkspace({
       enabled,
       capabilities,
+      guidedSessionOnBehalf,
     })
   ) {
     return (

@@ -35,6 +35,8 @@ type Props = {
   /** Per-field lock. When omitted, `disabled` applies to every field. */
   isFieldDisabled?: (field: GuidedSessionFormFieldId) => boolean;
   simplified?: boolean;
+  defaultsNote?: string | null;
+  instructorLocked?: boolean;
   timeSuitabilityError?: string | null;
   categoryChangeNotice?: string | null;
   onChange: (
@@ -89,6 +91,8 @@ export default function GuidedSessionFormFields({
   disabled = false,
   isFieldDisabled,
   simplified = false,
+  defaultsNote,
+  instructorLocked = false,
   timeSuitabilityError = null,
   categoryChangeNotice = null,
   onChange,
@@ -350,7 +354,9 @@ export default function GuidedSessionFormFields({
 
         {timeSuitabilityField}
 
-        <p className="studio-form__section-note">{t('defaultsNote')}</p>
+        {defaultsNote === null ? null : (
+          <p className="studio-form__section-note">{defaultsNote ?? t('defaultsNote')}</p>
+        )}
       </div>
     );
   }
@@ -397,7 +403,7 @@ export default function GuidedSessionFormFields({
           type="text"
           value={form.instructor}
           onChange={onChange}
-          disabled={fieldLocked('instructor')}
+          disabled={fieldLocked('instructor') || instructorLocked}
           autoComplete="off"
         />
       </div>

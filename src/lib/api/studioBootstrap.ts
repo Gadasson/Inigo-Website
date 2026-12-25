@@ -4,6 +4,11 @@ import {
   parseStudioAiAccess,
   type StudioAiAccess,
 } from '@/lib/api/studioAi';
+import {
+  EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS,
+  parseGuidedSessionOnBehalfAccess,
+  type GuidedSessionOnBehalfAccess,
+} from '@/lib/api/studioGuidedSessionOnBehalf';
 
 /** Django bootstrap endpoint — verifies Firebase token and reports Studio access. */
 export const STUDIO_BOOTSTRAP_PATH = '/api/me/bootstrap/';
@@ -76,6 +81,7 @@ export type ParsedStudioAccess = {
   dailyQuotes: DailyQuotesStudioAccess;
   contentReview: ContentReviewStudioAccess;
   ai: StudioAiAccess;
+  guidedSessionOnBehalf: GuidedSessionOnBehalfAccess;
 };
 
 export type StudioAccessInfo = {
@@ -88,6 +94,7 @@ export type StudioAccessInfo = {
   daily_quotes?: unknown;
   content_review?: unknown;
   ai?: unknown;
+  guided_sessions?: unknown;
 };
 
 /**
@@ -215,6 +222,7 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
     dailyQuotes: emptyDailyQuotesAccess(),
     contentReview: emptyContentReviewAccess(),
     ai: EMPTY_STUDIO_AI_ACCESS,
+    guidedSessionOnBehalf: { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
   };
 }
 
@@ -269,6 +277,7 @@ export function parseStudioAccess(
   const ai = Object.prototype.hasOwnProperty.call(access, 'ai')
     ? parseStudioAiAccess(access.ai)
     : EMPTY_STUDIO_AI_ACCESS;
+  const guidedSessionOnBehalf = parseGuidedSessionOnBehalfAccess(access.guided_sessions);
 
   if (!Object.prototype.hasOwnProperty.call(access, 'capabilities')) {
     const legacyCreator = access.is_studio_creator === true;
@@ -288,6 +297,9 @@ export function parseStudioAccess(
       dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
       contentReview: enabled ? contentReview : emptyContentReviewAccess(),
       ai: enabled ? ai : EMPTY_STUDIO_AI_ACCESS,
+      guidedSessionOnBehalf: enabled
+        ? guidedSessionOnBehalf
+        : { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
     };
   }
 
@@ -302,6 +314,9 @@ export function parseStudioAccess(
     dailyQuotes: enabled ? dailyQuotes : emptyDailyQuotesAccess(),
     contentReview: enabled ? contentReview : emptyContentReviewAccess(),
     ai: enabled ? ai : EMPTY_STUDIO_AI_ACCESS,
+    guidedSessionOnBehalf: enabled
+      ? guidedSessionOnBehalf
+      : { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
   };
 }
 

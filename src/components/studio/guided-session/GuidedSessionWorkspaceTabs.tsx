@@ -25,6 +25,7 @@ type Props = {
   onSessionResubmitted?: (session: StudioGuidedSession) => void;
   onMediaActivityChange?: (activity: GuidedSessionMediaActivity) => void;
   mediaBusy?: boolean;
+  submitForApproval?: boolean;
 };
 
 /**
@@ -47,6 +48,7 @@ export default function GuidedSessionWorkspaceTabs({
   onSessionResubmitted,
   onMediaActivityChange,
   mediaBusy = false,
+  submitForApproval = false,
 }: Props) {
   const showMediaPane =
     activeSection === 'media' || activeSection === 'preview' || activeSection === 'share';
@@ -79,6 +81,7 @@ export default function GuidedSessionWorkspaceTabs({
           isAvailable={session.is_available ?? false}
           readiness={readiness}
           mediaBusy={mediaBusy}
+          submitForApproval={submitForApproval}
           onSessionPublished={onSessionPublished}
           onSessionResubmitted={onSessionResubmitted ?? onSessionPublished}
         />

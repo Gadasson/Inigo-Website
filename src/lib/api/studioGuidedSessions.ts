@@ -1,4 +1,11 @@
 import { studioFetch, StudioApiError } from '@/lib/api/studioApiClient';
+import {
+  deriveGuidedSessionOwnership,
+  parseGuidedSessionOwnership,
+  parseStudioSessionGuide,
+  type GuidedSessionOwnership,
+  type StudioSessionGuideIdentity,
+} from '@/lib/api/studioGuidedSessionOnBehalf';
 import type { CreatorEditorialSummary } from '@/lib/studio/contentReviewLifecycle';
 import type { TimeSuitabilityValue } from '@/lib/studio/timeSuitability';
 
@@ -119,6 +126,14 @@ export type StudioGuidedSession = {
   media_replacement?: StudioMediaReplacement | null;
   editorial_status?: string | null;
   editorial?: CreatorEditorialSummary | null;
+  /** Present when the server attributes Studio ownership. Absent on older servers. */
+  owner_user_id?: number | null;
+  created_by_user_id?: number | null;
+  guide_id?: number | null;
+  guide?: StudioSessionGuideIdentity | null;
+  created_on_behalf?: boolean | null;
+  ownership_resolution?: 'creator_owned' | 'platform_owned' | null;
+  ownership?: GuidedSessionOwnership | null;
 };
 
 export type AttachGuidedSessionMediaPayload = {
@@ -211,15 +226,50 @@ export function parseStudioGuidedSession(value: unknown): StudioGuidedSession | 
     delete session[field];
   }
   const editorial = parseCreatorEditorial(value.editorial);
-  return {
+  const ownerUserId =
+    value.owner_user_id === null
+      ? null
+      : typeof value.owner_user_id === 'number' && Number.isInteger(value.owner_user_id)
+        ? value.owner_user_id
+        : undefined;
+  const createdByUserId =
+    value.created_by_user_id === null
+      ? null
+      : typeof value.created_by_user_id === 'number' && Number.isInteger(value.created_by_user_id)
+        ? value.created_by_user_id
+        : undefined;
+  const guideId =
+    value.guide_id === null
+      ? null
+      : typeof value.guide_id === 'number' && Number.isInteger(value.guide_id)
+        ? value.guide_id
+        : undefined;
+  const ownershipResolution: StudioGuidedSession['ownership_resolution'] =
+    value.ownership_resolution === 'creator_owned' || value.ownership_resolution === 'platform_owned'
+      ? value.ownership_resolution
+      : null;
+  const createdOnBehalf =
+    value.created_on_behalf === true ? true : value.created_on_behalf === false ? false : null;
+  const parsed = {
     ...session,
     editorial_status: asString(value.editorial_status) ?? editorial?.editorial_status ?? null,
     editorial,
+    owner_user_id: ownerUserId,
+    created_by_user_id: createdByUserId,
+    guide_id: guideId,
+    guide: parseStudioSessionGuide(value.guide),
+    created_on_behalf: createdOnBehalf,
+    ownership_resolution: ownershipResolution,
+    instructor: asString(value.instructor) ?? session.instructor,
+  };
+  return {
+    ...parsed,
+    ownership: parseGuidedSessionOwnership(value.ownership) ?? deriveGuidedSessionOwnership(parsed),
   };
 }
 
 /** Backend list endpoint returns `{ sessions: [...] }` (not DRF default `results`). */
-function normalizeGuidedSessionList(data: unknown): StudioGuidedSession[] {
+export function parseStudioGuidedSessionList(data: unknown): StudioGuidedSession[] {
   const raw = Array.isArray(data)
     ? data
     : isRecord(data) && Array.isArray(data.sessions)
@@ -298,7 +348,7 @@ export async function listGuidedSessions(
       method: 'GET',
       token: authToken,
     });
-    return normalizeGuidedSessionList(data).sort((a, b) => {
+    return parseStudioGuidedSessionList(data).sort((a, b) => {
       const aTime = Date.parse(a.updated_at ?? a.created_at ?? '') || 0;
       const bTime = Date.parse(b.updated_at ?? b.created_at ?? '') || 0;
       return bTime - aTime;

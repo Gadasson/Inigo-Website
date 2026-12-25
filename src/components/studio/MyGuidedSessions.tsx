@@ -5,12 +5,21 @@ import Link from 'next/link';
 import { useTranslations, useLocale } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
-import { GUIDED_SESSIONS_CAPABILITY } from '@/lib/api/studioBootstrap';
-import { shouldLoadStudioArea } from '@/lib/studio/studioAreas';
 import {
   listGuidedSessions,
+  parseStudioGuidedSessionList,
   type StudioGuidedSession,
 } from '@/lib/api/studioGuidedSessions';
+import { listGuidedSessionsForOperator } from '@/lib/api/studioGuidedSessionOnBehalf';
+import type { GuidedSessionOnBehalfListScope } from '@/lib/api/studioGuidedSessionOnBehalf';
+import { shouldLoadGuidedSessionsWorkspace } from '@/lib/studio/studioAreas';
+import {
+  canCreateGuidedSessionForSelf,
+  defaultLibraryScopeForAccess,
+  libraryScopesForAccess,
+  ownershipDisplayName,
+  shouldShowOnBehalfLibraryFilters,
+} from '@/lib/studio/guidedSessionOnBehalf';
 import { parseStudioApiError } from '@/lib/studio/parseStudioApiError';
 import { formatSessionDate } from '@/lib/studio/formatSessionDate';
 import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
@@ -22,6 +31,7 @@ import {
   type GuidedSessionStatusFilter,
 } from '@/lib/studio/guidedSessionStatus';
 import CreatorListToolbar from '@/components/studio/CreatorListToolbar';
+import GuidedSessionInstructorAvatar from '@/components/studio/guided-session/GuidedSessionInstructorAvatar';
 
 type Props = {
   /** When false, skip fetching until the tab becomes active. */
@@ -46,10 +56,17 @@ const GUIDED_SESSION_CREATE_HREF = '/studio/guided-sessions/new';
 
 export default function MyGuidedSessions({ active = true }: Props) {
   const { user, getIdToken } = useAuth();
-  const { status, enabled, capabilities } = useStudioAccess();
+  const { status, enabled, capabilities, guidedSessionOnBehalf } = useStudioAccess();
+  const showOwnershipFilters = shouldShowOnBehalfLibraryFilters(guidedSessionOnBehalf);
+  const canCreateForSelf = canCreateGuidedSessionForSelf(
+    capabilities.guided_sessions,
+    guidedSessionOnBehalf,
+  );
+  const libraryScopes = libraryScopesForAccess({ canCreateForSelf });
+  const defaultLibraryScope = defaultLibraryScopeForAccess({ canCreateForSelf });
   const canLoadSessions =
     status.state === 'connected' &&
-    shouldLoadStudioArea(GUIDED_SESSIONS_CAPABILITY, { enabled, capabilities });
+    shouldLoadGuidedSessionsWorkspace({ enabled, capabilities, guidedSessionOnBehalf });
   const canLoadRef = useRef(canLoadSessions);
   canLoadRef.current = canLoadSessions;
   const locale = useLocale();
@@ -66,6 +83,8 @@ export default function MyGuidedSessions({ active = true }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<GuidedSessionStatusFilter>('all');
+  const [ownershipScope, setOwnershipScope] =
+    useState<GuidedSessionOnBehalfListScope>(defaultLibraryScope);
 
   const loadSessions = useCallback(async () => {
     if (!user || !canLoadRef.current) return;
@@ -75,7 +94,15 @@ export default function MyGuidedSessions({ active = true }: Props) {
 
     try {
       const token = await getIdToken();
-      const data = await listGuidedSessions(token);
+      const data = showOwnershipFilters
+        ? parseStudioGuidedSessionList(
+            await listGuidedSessionsForOperator(guidedSessionOnBehalf, token, ownershipScope),
+          ).sort((a, b) => {
+            const aTime = Date.parse(a.updated_at ?? a.created_at ?? '') || 0;
+            const bTime = Date.parse(b.updated_at ?? b.created_at ?? '') || 0;
+            return bTime - aTime;
+          })
+        : await listGuidedSessions(token);
       if (!canLoadRef.current) return;
       setSessions(data);
     } catch (err) {
@@ -84,7 +111,7 @@ export default function MyGuidedSessions({ active = true }: Props) {
     } finally {
       if (canLoadRef.current) setLoading(false);
     }
-  }, [user, getIdToken]);
+  }, [user, getIdToken, guidedSessionOnBehalf, ownershipScope, showOwnershipFilters]);
 
   useEffect(() => {
     if (canLoadSessions) return;
@@ -92,6 +119,13 @@ export default function MyGuidedSessions({ active = true }: Props) {
     setError(null);
     setLoading(false);
   }, [canLoadSessions]);
+
+  useEffect(() => {
+    if (!showOwnershipFilters) return;
+    if (!libraryScopes.includes(ownershipScope)) {
+      setOwnershipScope(defaultLibraryScope);
+    }
+  }, [defaultLibraryScope, libraryScopes, ownershipScope, showOwnershipFilters]);
 
   useEffect(() => {
     if (!active || !user || !canLoadSessions) return;
@@ -127,6 +161,29 @@ export default function MyGuidedSessions({ active = true }: Props) {
       <h2 id="studio-library-heading" className="visually-hidden">
         Your guided sessions
       </h2>
+      {showOwnershipFilters ? (
+        <div className="studio-session-filters studio-on-behalf-library-filters" role="tablist" aria-label={t('ownershipFilterAria')}>
+          {libraryScopes.map((scope) => {
+            const isActive = ownershipScope === scope;
+            const labelKey =
+              scope === 'created_on_behalf' ? 'created_for_others' : scope;
+            return (
+              <button
+                key={scope}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`studio-session-filters__btn${
+                  isActive ? ' studio-session-filters__btn--active' : ''
+                }`}
+                onClick={() => setOwnershipScope(scope)}
+              >
+                {t(`ownershipFilter.${labelKey}`)}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       <CreatorListToolbar
         createHref={GUIDED_SESSION_CREATE_HREF}
         createLabel={t('create')}
@@ -192,6 +249,26 @@ export default function MyGuidedSessions({ active = true }: Props) {
                 >
                   <div className="studio-session-item__main">
                     <h3 className="studio-session-item__title">{session.title}</h3>
+                    {showOwnershipFilters ? (
+                      <p className="studio-session-item__instructor">
+                        {session.ownership?.kind === 'instructor' ? (
+                          <GuidedSessionInstructorAvatar
+                            name={
+                              ownershipDisplayName(
+                                session,
+                                guidedSessionOnBehalf.platformDisplayName,
+                              ) || t('instructorUnknown')
+                            }
+                            photoUrl={session.ownership.instructor?.photoUrl}
+                            size="sm"
+                          />
+                        ) : null}
+                        {ownershipDisplayName(
+                          session,
+                          guidedSessionOnBehalf.platformDisplayName,
+                        ) || t('instructorUnknown')}
+                      </p>
+                    ) : null}
                     <div className="studio-session-item__meta">
                       <span
                         className={`studio-session-item__status studio-session-item__status--${

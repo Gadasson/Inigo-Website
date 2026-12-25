@@ -547,7 +547,14 @@
     "statusLive": "Live",
     "statusPublished": "Published",
     "statusArchived": "Archived",
-    "updatePractice": "Update the practice"
+    "updatePractice": "Update the practice",
+    "ownershipFilterAria": "Filter by instructor",
+    "ownershipFilter": {
+      "mine": "My practices",
+      "created_for_others": "Practices I uploaded for others",
+      "platform": "Inigo practices"
+    },
+    "instructorUnknown": "Instructor"
   },
   "createForm": {
     "back": "Back to Studio",
@@ -556,6 +563,7 @@
     "submit": "Create draft",
     "submitBusy": "Creating…",
     "defaultsNote": "Instructor, environment, and music are set to calm defaults for now — you can refine them later.",
+    "defaultsNoteOnBehalf": "Environment and music are set to calm defaults for now — you can refine them later.",
     "successTitle": "Draft created",
     "successBody": "\"{title}\" is saved as a draft. Continue setup now, or come back later from Studio.",
     "continueSetup": "Continue setup",
@@ -570,6 +578,13 @@
     "readyLede": "Everything required is ready. Submit when you are ready for the Inigo team to review.",
     "notReadyLede": "Complete the missing items before submitting.",
     "publish": "Submit for review",
+    "readyTitleApproval": "Ready to submit",
+    "readyLedeApproval": "Everything required is ready. Submit for approval when you are ready for the Inigo team to review.",
+    "notReadyLedeApproval": "Complete the missing items before submitting for approval.",
+    "publishApproval": "Submit for approval",
+    "confirmTitleApproval": "Submit this practice for approval?",
+    "confirmTextApproval": "The practice will be sent to the Inigo team for review. After submission the content cannot be edited. It becomes publicly visible only after publication.",
+    "publishingApproval": "Submitting for approval…",
     "completeFirst": "Complete required items first",
     "confirmTitle": "Submit this session for review?",
     "confirmText": "Your session will be sent to the Inigo team for review. After publishing, you can't change the content. Once approved, it will appear in the Inigo library and you can share the public link.",
@@ -1343,6 +1358,10 @@
     "backToQueue": "Back to review queue",
     "queueTitle": "Content Review",
     "queueLede": "Review guided practices submitted for publication.",
+    "leadsPractice": "Leads the practice",
+    "uploadedByLabel": "Uploaded by",
+    "uploadedBy": "Uploaded by {name}",
+    "instructorUnknown": "Instructor",
     "filtersAria": "Queue filters",
     "filterSearch": "Search",
     "filterSearchPlaceholder": "Search by title",
@@ -2104,5 +2123,31 @@
       "he": "Hebrew",
       "en": "English"
     }
+  },
+  "onBehalf": {
+    "whoFor": "Who is this practice for?",
+    "option": {
+      "self": "Myself",
+      "instructor": "Another instructor",
+      "platform": "Inigo"
+    },
+    "selectInstructor": "Select an instructor",
+    "searchPlaceholder": "Search by name...",
+    "searchLoading": "Searching…",
+    "searchIdle": "Start typing a name to find an instructor.",
+    "searchEmpty": "No instructors match that name.",
+    "searchRetry": "Try again",
+    "instructorRequired": "Select an instructor before creating this draft.",
+    "changeSelection": "Change selection",
+    "instructorAssigned": "After publication, this practice will appear on {name}'s profile and in their practice library.",
+    "instructorAssignedUnlinked": "This practice will be attributed to {name} and managed by Inigo.",
+    "visibilityAfterPublish": "It becomes publicly visible only after publication.",
+    "platformAssigned": "This practice will belong to Inigo's content library.",
+    "indicatorInstructor": "Creating for {name}",
+    "indicatorPlatform": "Creating for Inigo",
+    "recoveryTitle": "Creating for someone else is no longer available",
+    "recoveryBody": "Your unsaved details are still here. You can continue this practice as your own, or sign in again if your access should still be available.",
+    "recoveryBodyNoSelf": "Your unsaved details are still here. Sign in again if your access should still be available.",
+    "recoveryContinueSelf": "Continue as myself"
   }
 }

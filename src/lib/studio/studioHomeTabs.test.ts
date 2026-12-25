@@ -145,6 +145,21 @@ describe('studio home creator and management tabs', () => {
     assert.equal(resolveStudioHomeTab('manage', disabled), 'create');
   });
 
+  it('opens Create and Sessions for operators without personal creator access', () => {
+    const parsed = access({
+      enabled: true,
+      is_studio_creator: false,
+      capabilities: { guided_sessions: false, challenges: false, recipes: false },
+      guided_sessions: { can_create_on_behalf: true, can_create_self: false },
+    });
+    const home = studioHomeView(parsed);
+    assert.equal(home.areas.length, 1);
+    assert.equal(home.showSessionList, true);
+    assert.equal(home.showNeutralEmpty, false);
+    assert.equal(resolveStudioHomeTab(null, parsed), 'create');
+    assert.equal(resolveStudioHomeTab('sessions', parsed), 'sessions');
+  });
+
   it('restores the requested authorized tab from the URL', () => {
     const parsed = access({
       enabled: true,

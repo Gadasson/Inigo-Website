@@ -84,11 +84,27 @@ export type ContentReviewQueueReadiness = {
   safety_enforcement_enabled: boolean;
 };
 
+export type ContentReviewInstructorSummary = {
+  guide_id: number | null;
+  display_name: string | null;
+  profile_image: string | null;
+  slug: string | null;
+  instructor: string | null;
+  ownership_resolution: 'creator_owned' | 'platform_owned' | null;
+};
+
+export type ContentReviewUploadedBy = {
+  user_id: number | null;
+  display_name: string | null;
+};
+
 export type ContentReviewQueueItem = {
   id: number;
   session_id: string;
   title: string;
   creator: ContentReviewCreator | null;
+  instructor_summary: ContentReviewInstructorSummary | null;
+  uploaded_by: ContentReviewUploadedBy | null;
   thumbnail_url: string | null;
   thumbnail_display_url: string | null;
   duration_minutes: number | null;
@@ -384,6 +400,8 @@ export type ContentReviewSessionDetail = {
   editorial: ContentReviewEditorialSummary | null;
   permissions: ContentReviewPermissions;
   creator: ContentReviewCreator | null;
+  instructor_summary: ContentReviewInstructorSummary | null;
+  uploaded_by: ContentReviewUploadedBy | null;
   creator_metadata: ContentReviewCreatorMetadata;
   editorial_metadata: ContentReviewEditorialMetadata;
   taxonomy: ContentReviewTaxonomy;
@@ -561,6 +579,32 @@ function parseCreator(value: unknown): ContentReviewCreator | null {
     username: asString(value.username),
     email: asString(value.email),
     display_name: asString(value.display_name),
+  };
+}
+
+export function parseInstructorSummary(value: unknown): ContentReviewInstructorSummary | null {
+  if (!isRecord(value)) return null;
+  const ownership =
+    value.ownership_resolution === 'creator_owned' || value.ownership_resolution === 'platform_owned'
+      ? value.ownership_resolution
+      : null;
+  return {
+    guide_id: asNumber(value.guide_id),
+    display_name: asString(value.display_name),
+    profile_image: asString(value.profile_image),
+    slug: asString(value.slug),
+    instructor: asString(value.instructor),
+    ownership_resolution: ownership,
+  };
+}
+
+export function parseUploadedBy(value: unknown): ContentReviewUploadedBy | null {
+  if (!isRecord(value)) return null;
+  const displayName = asString(value.display_name);
+  if (!displayName && asNumber(value.user_id) == null) return null;
+  return {
+    user_id: asNumber(value.user_id),
+    display_name: displayName,
   };
 }
 
@@ -773,6 +817,8 @@ export function parseContentReviewQueueItem(value: unknown): ContentReviewQueueI
     session_id: asString(value.session_id) ?? String(value.id),
     title: asString(value.title) ?? '',
     creator: parseCreator(value.creator),
+    instructor_summary: parseInstructorSummary(value.instructor_summary),
+    uploaded_by: parseUploadedBy(value.uploaded_by),
     thumbnail_url: asString(value.thumbnail_url),
     thumbnail_display_url: asString(value.thumbnail_display_url),
     duration_minutes: asNumber(value.duration_minutes),
@@ -1232,6 +1278,8 @@ export function parseContentReviewSessionDetail(
     editorial: parseContentReviewEditorialSummary(payload.editorial),
     permissions: parseContentReviewPermissions(payload.permissions),
     creator: parseCreator(payload.creator),
+    instructor_summary: parseInstructorSummary(payload.instructor_summary),
+    uploaded_by: parseUploadedBy(payload.uploaded_by),
     creator_metadata: parseCreatorMetadata(payload.creator_metadata),
     editorial_metadata: {
       access_tier: asString(editorial.access_tier),

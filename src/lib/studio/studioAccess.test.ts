@@ -17,6 +17,7 @@ import {
   signOutStudioAccess,
 } from '@/lib/studio/studioAccessSession';
 import type { ParsedStudioAccess } from '@/lib/api/studioBootstrap';
+import { EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS } from '@/lib/api/studioGuidedSessionOnBehalf';
 
 function access(patch: {
   enabled?: unknown;
@@ -68,6 +69,7 @@ function granted(
       permittedDomains: [],
       availableActions: { daily_discovery: [], daily_quotes: [] },
     },
+    guidedSessionOnBehalf: { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
   };
 }
 
