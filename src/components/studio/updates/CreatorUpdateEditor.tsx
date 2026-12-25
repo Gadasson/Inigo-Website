@@ -29,6 +29,7 @@ import {
   creatorUpdateKindLocked,
   creatorUpdateEditorPreviewIdentity,
   creatorUpdateFailureMessageKey,
+  defaultCreatorUpdatePublisher,
   emptyCreatorUpdateForm,
   formFromCreatorUpdate,
   isValidHttpsUrl,
@@ -67,7 +68,7 @@ function needsOnBehalfPublisher(
   onBehalfAllowed: boolean,
   publisher: CreatorUpdateFormValues['publisher'],
 ): boolean {
-  return !record && onBehalfAllowed && publisher === 'on_behalf';
+  return !record && onBehalfAllowed && publisher !== 'self' && publisher !== 'inigo';
 }
 
 async function readImageSize(file: File): Promise<{ width: number; height: number } | null> {
@@ -94,8 +95,14 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   const personalAllowed = creatorUpdates.canCreate === true;
 
   const [record, setRecord] = useState<CreatorUpdateRecord | null>(null);
-  const [values, setValues] = useState<CreatorUpdateFormValues>(emptyCreatorUpdateForm);
-  const [baseline, setBaseline] = useState<CreatorUpdateFormValues>(emptyCreatorUpdateForm);
+  const [values, setValues] = useState<CreatorUpdateFormValues>(() => ({
+    ...emptyCreatorUpdateForm(),
+    publisher: defaultCreatorUpdatePublisher(personalAllowed),
+  }));
+  const [baseline, setBaseline] = useState<CreatorUpdateFormValues>(() => ({
+    ...emptyCreatorUpdateForm(),
+    publisher: defaultCreatorUpdatePublisher(personalAllowed),
+  }));
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreview, setPendingPreview] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
@@ -127,7 +134,7 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
     authDisplayName: user?.displayName,
     authEmail: user?.email,
     authPhotoUrl: user?.photoURL,
-    fallback: t('previewPublisherFallback'),
+    fallback: personalAllowed ? t('previewPublisherFallback') : t('publisherUnknown'),
   });
   const publisherName = previewIdentity.name;
   const publisherPhotoUrl = previewIdentity.photoUrl;
@@ -163,14 +170,27 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   }, [load]);
 
   useEffect(() => {
-    if (mode !== 'create' || personalAllowed || !onBehalfAllowed) return;
-    setValues((current) =>
-      current.publisher === 'self' ? { ...current, publisher: 'on_behalf' } : current,
-    );
-    setBaseline((current) =>
-      current.publisher === 'self' ? { ...current, publisher: 'on_behalf' } : current,
-    );
-  }, [mode, onBehalfAllowed, personalAllowed]);
+    if (mode !== 'create' || record) return;
+    const nextPublisher = defaultCreatorUpdatePublisher(personalAllowed);
+    setValues((current) => {
+      if (current.publisher === 'self' && nextPublisher == null) {
+        return { ...current, publisher: null };
+      }
+      if (current.publisher == null && nextPublisher === 'self') {
+        return { ...current, publisher: 'self' };
+      }
+      return current;
+    });
+    setBaseline((current) => {
+      if (current.publisher === 'self' && nextPublisher == null) {
+        return { ...current, publisher: null };
+      }
+      if (current.publisher == null && nextPublisher === 'self') {
+        return { ...current, publisher: 'self' };
+      }
+      return current;
+    });
+  }, [mode, personalAllowed, record]);
 
   useEffect(() => {
     if (!pendingFile) {
@@ -266,7 +286,7 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
       setError(t(ISSUE_KEYS[issues[0]!]));
       return null;
     }
-    if (!record && values.publisher === 'self' && !personalAllowed) {
+    if (!record && (values.publisher == null || values.publisher === 'self') && !personalAllowed) {
       setError(t('errorPublisherRequired'));
       return null;
     }

@@ -20,6 +20,8 @@ import {
   creatorUpdateOperatorIdentity,
   creatorUpdatePatchPayload,
   creatorUpdatePublisherSearchRequestPath,
+  creatorUpdatePublisherSearchShouldLoad,
+  defaultCreatorUpdatePublisher,
   emptyCreatorUpdateForm,
   parseCreatorUpdatePublisherSearchPage,
   parseCreatorUpdateRecord,
@@ -273,6 +275,13 @@ describe('creator updates on-behalf publisher contract', () => {
     );
     assert.deepEqual(issues, ['publisherRequired']);
     assert.deepEqual(
+      validateCreatorUpdateForm(form({ publisher: null }), {
+        requireComplete: false,
+        requirePublisher: true,
+      }),
+      ['publisherRequired'],
+    );
+    assert.deepEqual(
       validateCreatorUpdateForm(form({ publisher: 'self' }), {
         requireComplete: true,
         requirePublisher: true,
@@ -280,6 +289,32 @@ describe('creator updates on-behalf publisher contract', () => {
       }),
       [],
     );
+  });
+
+  it('defaults personal publishing only when can_create is true and keeps search closed until opened', () => {
+    assert.equal(defaultCreatorUpdatePublisher(true), 'self');
+    assert.equal(defaultCreatorUpdatePublisher(false), null);
+    assert.equal(
+      creatorUpdatePublisherSearchShouldLoad({ locked: false, pickerOpen: false }),
+      false,
+    );
+    assert.equal(
+      creatorUpdatePublisherSearchShouldLoad({ locked: false, pickerOpen: true }),
+      true,
+    );
+    assert.equal(
+      creatorUpdatePublisherSearchShouldLoad({ locked: true, pickerOpen: true }),
+      false,
+    );
+
+    const unset = creatorUpdateEditorPreviewIdentity({
+      publisher: null,
+      officialLabel: 'Inigo',
+      bootstrapName: 'Operator',
+      fallback: 'Publisher',
+    });
+    assert.equal(unset.name, 'Publisher');
+    assert.equal(unset.photoUrl, null);
   });
 
   it('parses stored publisher identity and ignores missing operator display fields', () => {
@@ -400,8 +435,17 @@ describe('creator updates on-behalf cache and wiring', () => {
     assert.match(editor, /publisherLocked/);
     assert.match(editor, /creatorUpdateFailureMessageKey/);
     assert.match(editor, /personalAllowed/);
+    assert.match(editor, /defaultCreatorUpdatePublisher/);
+    assert.equal(editor.includes("publisher: 'on_behalf'"), false);
     assert.equal(editor.includes('searchCreatorUpdatePublishers'), false);
     assert.match(selector, /useCreatorUpdatePublisherSearch\(searchEnabled\)/);
+    assert.match(selector, /useState\(false\)/);
+    assert.match(selector, /publisherChoose/);
+    assert.match(selector, /creatorUpdatePublisherSearchShouldLoad/);
+    assert.equal(
+      selector.includes("values.publisher === 'on_behalf' && (!values.publisherUserId || changing)"),
+      false,
+    );
     assert.match(hook, /creatorUpdatePublisherCache/);
     assert.equal(home.includes('searchCreatorUpdatePublishers'), false);
     assert.equal(home.includes('publishers/'), false);

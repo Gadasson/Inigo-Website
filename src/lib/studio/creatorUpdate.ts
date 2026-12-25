@@ -100,6 +100,7 @@ export type CreatorUpdateListQuery = {
 };
 
 export type CreatorUpdatePublisherChoice = 'self' | 'inigo' | 'on_behalf';
+export type CreatorUpdatePublisherSelection = CreatorUpdatePublisherChoice | null;
 export const CREATOR_UPDATE_PUBLISHER_SEARCH_PATH = '/api/studio/creator-updates/publishers/';
 export const CREATOR_UPDATE_PUBLISHER_SEARCH_LIMIT = 20;
 export const CREATOR_UPDATE_PUBLISHER_SEARCH_LIMIT_MAX = 50;
@@ -133,7 +134,7 @@ export type CreatorUpdateFormValues = {
   relevanceMode: CreatorUpdateRelevanceMode;
   /** Stored server promotion deadline, preserved unless relevance settings change. */
   legacyPromotionEndsAt: string | null;
-  publisher: CreatorUpdatePublisherChoice;
+  publisher: CreatorUpdatePublisherSelection;
   publisherUserId: number | null;
   publisherDisplayName: string;
   publisherAvatarUrl: string | null;
@@ -591,7 +592,7 @@ export function creatorUpdateEditorPreviewIdentity(input: {
     CreatorUpdateRecord,
     'publisherId' | 'createdById' | 'publisherDisplayName' | 'publisherAvatarUrl'
   > | null;
-  publisher: CreatorUpdatePublisherChoice;
+  publisher: CreatorUpdatePublisherSelection;
   selectedName?: string | null;
   selectedAvatarUrl?: string | null;
   officialLabel: string;
@@ -618,7 +619,7 @@ export function creatorUpdateEditorPreviewIdentity(input: {
       photoUrl: creatorUpdatePublicAvatarUrl(input.selectedAvatarUrl),
     };
   }
-  if (creatorUpdateCreatedOnBehalf(input.record)) {
+  if (!input.publisher || creatorUpdateCreatedOnBehalf(input.record)) {
     return { name: input.fallback, photoUrl: null };
   }
   return {
@@ -657,6 +658,18 @@ export function isValidHttpsUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function defaultCreatorUpdatePublisher(personalAllowed: boolean): CreatorUpdatePublisherSelection {
+  return personalAllowed ? 'self' : null;
+}
+
+export function creatorUpdatePublisherSearchShouldLoad(input: {
+  locked: boolean;
+  disabled?: boolean;
+  pickerOpen: boolean;
+}): boolean {
+  return input.locked !== true && input.disabled !== true && input.pickerOpen === true;
 }
 
 export function emptyCreatorUpdateForm(): CreatorUpdateFormValues {
@@ -727,8 +740,9 @@ export function validateCreatorUpdateForm(
   if (!isCreatorUpdateKind(values.kind)) issues.push('kindRequired');
   if (
     options.requirePublisher &&
-    values.publisher === 'on_behalf' &&
-    (values.publisherUserId == null || values.publisherUserId < 1)
+    (values.publisher == null ||
+      (values.publisher === 'on_behalf' &&
+        (values.publisherUserId == null || values.publisherUserId < 1)))
   ) {
     issues.push('publisherRequired');
   }

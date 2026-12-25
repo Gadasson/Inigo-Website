@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import GuidedSessionInstructorAvatar from '@/components/studio/guided-session/GuidedSessionInstructorAvatar';
 import { useCreatorUpdatePublisherSearch } from '@/hooks/useCreatorUpdatePublisherSearch';
 import {
+  creatorUpdatePublisherSearchShouldLoad,
   type CreatorUpdateFormValues,
   type CreatorUpdatePublisherChoice,
   type CreatorUpdatePublisherOption,
@@ -39,9 +40,12 @@ export default function CreatorUpdatePublisherSelector({
 }: Props) {
   const t = useTranslations('updates');
   const listId = useId();
-  const [changing, setChanging] = useState(false);
-  const pickerOpen = values.publisher === 'on_behalf' && (!values.publisherUserId || changing);
-  const searchEnabled = !locked && !disabled && pickerOpen;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const searchEnabled = creatorUpdatePublisherSearchShouldLoad({
+    locked,
+    disabled,
+    pickerOpen,
+  });
   const { query, setQuery, results, loading, error, retry } =
     useCreatorUpdatePublisherSearch(searchEnabled);
   const fallbackName = t('publisherUnknown');
@@ -51,6 +55,9 @@ export default function CreatorUpdatePublisherSelector({
     fallbackName;
   const lockedPhoto = record?.publisherAvatarUrl || values.publisherAvatarUrl;
   const selectedName = values.publisherDisplayName.trim() || fallbackName;
+  const compactOnBehalfOnly = !allowSelf && !allowInigo;
+  const hasSelectedCreator =
+    values.publisher === 'on_behalf' && values.publisherUserId != null && values.publisherUserId > 0;
 
   const choices = useMemo(() => {
     const next: CreatorUpdatePublisherChoice[] = [];
@@ -60,19 +67,24 @@ export default function CreatorUpdatePublisherSelector({
     return next;
   }, [allowInigo, allowSelf]);
 
+  const openPicker = () => {
+    if (locked || disabled) return;
+    setPickerOpen(true);
+    onChange({
+      publisher: 'on_behalf',
+      publisherUserId: values.publisher === 'on_behalf' ? values.publisherUserId : null,
+      publisherDisplayName: values.publisher === 'on_behalf' ? values.publisherDisplayName : '',
+      publisherAvatarUrl: values.publisher === 'on_behalf' ? values.publisherAvatarUrl : null,
+    });
+  };
+
   const selectChoice = (publisher: CreatorUpdatePublisherChoice) => {
     if (locked || disabled) return;
     if (publisher === 'on_behalf') {
-      setChanging(!values.publisherUserId);
-      onChange({
-        publisher,
-        publisherUserId: values.publisher === 'on_behalf' ? values.publisherUserId : null,
-        publisherDisplayName: values.publisher === 'on_behalf' ? values.publisherDisplayName : '',
-        publisherAvatarUrl: values.publisher === 'on_behalf' ? values.publisherAvatarUrl : null,
-      });
+      openPicker();
       return;
     }
-    setChanging(false);
+    setPickerOpen(false);
     onChange({
       publisher,
       publisherUserId: null,
@@ -83,7 +95,7 @@ export default function CreatorUpdatePublisherSelector({
 
   const selectCreator = (option: CreatorUpdatePublisherOption) => {
     if (locked || disabled) return;
-    setChanging(false);
+    setPickerOpen(false);
     onChange({
       publisher: 'on_behalf',
       publisherUserId: option.userId,
@@ -112,34 +124,48 @@ export default function CreatorUpdatePublisherSelector({
   return (
     <fieldset className="studio-on-behalf studio-update-publisher" disabled={disabled}>
       <legend className="studio-on-behalf__legend">{t('publisherLegend')}</legend>
-      <div className="studio-on-behalf__choices" role="radiogroup" aria-label={t('publisherLegend')}>
-        {choices.map((choice) => {
-          const selected = values.publisher === choice;
-          const label =
-            choice === 'self'
-              ? t('publisherSelf')
-              : choice === 'inigo'
-                ? t('publisherInigo')
-                : t('publisherCreator');
-          return (
-            <button
-              key={choice}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              className={`studio-on-behalf__choice${
-                selected ? ' studio-on-behalf__choice--selected' : ''
-              }`}
-              disabled={disabled}
-              onClick={() => selectChoice(choice)}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      {compactOnBehalfOnly ? (
+        hasSelectedCreator && !pickerOpen ? null : !pickerOpen ? (
+          <button
+            type="button"
+            className="studio-on-behalf__choice"
+            disabled={disabled}
+            aria-expanded={false}
+            onClick={openPicker}
+          >
+            {t('publisherChoose')}
+          </button>
+        ) : null
+      ) : (
+        <div className="studio-on-behalf__choices" role="radiogroup" aria-label={t('publisherLegend')}>
+          {choices.map((choice) => {
+            const selected = values.publisher === choice;
+            const label =
+              choice === 'self'
+                ? t('publisherSelf')
+                : choice === 'inigo'
+                  ? t('publisherInigo')
+                  : t('publisherCreator');
+            return (
+              <button
+                key={choice}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                className={`studio-on-behalf__choice${
+                  selected ? ' studio-on-behalf__choice--selected' : ''
+                }`}
+                disabled={disabled}
+                onClick={() => selectChoice(choice)}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-      {values.publisher === 'on_behalf' && values.publisherUserId && !pickerOpen ? (
+      {hasSelectedCreator && !pickerOpen ? (
         <div className="studio-on-behalf-card">
           <GuidedSessionInstructorAvatar name={selectedName} photoUrl={values.publisherAvatarUrl} />
           <div className="studio-on-behalf-card__copy">
@@ -149,7 +175,7 @@ export default function CreatorUpdatePublisherSelector({
             type="button"
             className="studio-on-behalf-card__change"
             disabled={disabled}
-            onClick={() => setChanging(true)}
+            onClick={openPicker}
           >
             {t('publisherChange')}
           </button>
