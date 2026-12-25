@@ -631,7 +631,7 @@ describe('creator updates studio wiring', () => {
     assert.match(editor, /expected_updated_at/);
     assert.match(editor, /uploadCreatorUpdateImage/);
     assert.match(editor, /submitCreatorUpdate/);
-    assert.match(editor, /creatorUpdatePreviewDisplayName/);
+    assert.match(editor, /creatorUpdateEditorPreviewIdentity/);
     assert.match(editor, /creatorIdentity/);
     assert.match(editor, /replaceImage/);
     assert.match(editor, /rel="noopener noreferrer"/);

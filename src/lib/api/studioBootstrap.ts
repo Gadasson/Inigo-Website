@@ -75,8 +75,10 @@ export type CreatorImpactStudioAccess = {
 
 /**
  * Creator Updates Studio access from `studio_access.creator_updates`.
- * Creator UI opens only when `enabled` and `can_create` are both boolean true.
- * Official Inigo publishing requires `can_publish_as_inigo === true`.
+ * Creator UI opens when `enabled` is true and either `can_create` or
+ * `can_create_on_behalf` is boolean true. Official Inigo publishing requires
+ * `can_publish_as_inigo === true`. On-behalf publishing requires
+ * `can_create_on_behalf === true`. Staff status is never a substitute.
  */
 export type CreatorUpdatesStudioAccess = {
   enabled: boolean;
@@ -84,6 +86,7 @@ export type CreatorUpdatesStudioAccess = {
   canReview: boolean;
   canPublish: boolean;
   canPublishAsInigo: boolean;
+  canCreateOnBehalf: boolean;
 };
 
 export type StudioAccessContract = 'capabilities' | 'legacy' | 'invalid';
@@ -185,6 +188,7 @@ export const EMPTY_CREATOR_UPDATES_ACCESS: CreatorUpdatesStudioAccess = {
   canReview: false,
   canPublish: false,
   canPublishAsInigo: false,
+  canCreateOnBehalf: false,
 };
 
 export function emptyStudioCapabilities(): StudioCapabilities {
@@ -275,6 +279,7 @@ export function parsedStudioAccessEqual(
     left.creatorUpdates.canReview === right.creatorUpdates.canReview &&
     left.creatorUpdates.canPublish === right.creatorUpdates.canPublish &&
     left.creatorUpdates.canPublishAsInigo === right.creatorUpdates.canPublishAsInigo &&
+    left.creatorUpdates.canCreateOnBehalf === right.creatorUpdates.canCreateOnBehalf &&
     studioAiAccessFieldsEqual(left.ai, right.ai) &&
     left.guidedSessionOnBehalf.canCreate === right.guidedSessionOnBehalf.canCreate &&
     left.guidedSessionOnBehalf.canCreateSelf === right.guidedSessionOnBehalf.canCreateSelf &&
@@ -354,6 +359,7 @@ function creatorUpdatesFrom(value: unknown): CreatorUpdatesStudioAccess {
     canReview: value.can_review === true,
     canPublish: value.can_publish === true,
     canPublishAsInigo: value.can_publish_as_inigo === true,
+    canCreateOnBehalf: value.can_create_on_behalf === true,
   };
 }
 
@@ -598,14 +604,29 @@ export function hasCreatorImpactStudioAccess(
 
 /**
  * Creator Updates creator UI: Studio enabled, `creator_updates.enabled === true`,
- * and `creator_updates.can_create === true`. Review/publish perms and other
- * content capabilities never grant this surface.
+ * and either `can_create` or `can_create_on_behalf`. Review/publish perms, staff
+ * status, and other content capabilities never grant this surface.
  */
 export function hasCreatorUpdatesStudioAccess(
   access: Pick<ParsedStudioAccess, 'enabled' | 'creatorUpdates'> | null | undefined,
 ): boolean {
   if (!access?.enabled || !access.creatorUpdates) return false;
-  return access.creatorUpdates.enabled === true && access.creatorUpdates.canCreate === true;
+  if (access.creatorUpdates.enabled !== true) return false;
+  return (
+    access.creatorUpdates.canCreate === true || access.creatorUpdates.canCreateOnBehalf === true
+  );
+}
+
+/**
+ * On-behalf Creator Updates publishing. A missing or non-true
+ * `can_create_on_behalf` grants nothing. Staff status is ignored.
+ */
+export function canCreateCreatorUpdatesOnBehalf(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'creatorUpdates'> | null | undefined,
+): boolean {
+  if (!access?.enabled || !access.creatorUpdates) return false;
+  if (access.creatorUpdates.enabled !== true) return false;
+  return access.creatorUpdates.canCreateOnBehalf === true;
 }
 
 /**

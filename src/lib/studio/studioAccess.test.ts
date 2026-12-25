@@ -74,6 +74,7 @@ function granted(
       canReview: false,
       canPublish: false,
       canPublishAsInigo: false,
+      canCreateOnBehalf: false,
     },
     ai: {
       available: false,

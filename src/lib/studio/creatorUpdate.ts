@@ -61,6 +61,10 @@ export type CreatorUpdateRecord = {
   status: CreatorUpdateStatus;
   publisherId: number | null;
   createdById: number | null;
+  publisherDisplayName: string | null;
+  publisherAvatarUrl: string | null;
+  createdByDisplayName: string | null;
+  createdByAvatarUrl: string | null;
   worldSignalId: number | null;
   title: string;
   body: string;
@@ -95,7 +99,29 @@ export type CreatorUpdateListQuery = {
   pageSize: number;
 };
 
-export type CreatorUpdatePublisherChoice = 'self' | 'inigo';
+export type CreatorUpdatePublisherChoice = 'self' | 'inigo' | 'on_behalf';
+export const CREATOR_UPDATE_PUBLISHER_SEARCH_PATH = '/api/studio/creator-updates/publishers/';
+export const CREATOR_UPDATE_PUBLISHER_SEARCH_LIMIT = 20;
+export const CREATOR_UPDATE_PUBLISHER_SEARCH_LIMIT_MAX = 50;
+
+export type CreatorUpdatePublisherOption = {
+  userId: number;
+  displayName: string;
+  avatarUrl: string | null;
+};
+
+export type CreatorUpdatePublisherSearchQuery = {
+  q: string;
+  limit: number;
+  offset: number;
+};
+
+export type CreatorUpdatePublisherSearchPage = {
+  publishers: CreatorUpdatePublisherOption[];
+  limit: number;
+  offset: number;
+  count: number;
+};
 export type CreatorUpdateRelevanceMode = 'open' | 'until_date';
 
 export type CreatorUpdateFormValues = {
@@ -108,6 +134,9 @@ export type CreatorUpdateFormValues = {
   /** Stored server promotion deadline, preserved unless relevance settings change. */
   legacyPromotionEndsAt: string | null;
   publisher: CreatorUpdatePublisherChoice;
+  publisherUserId: number | null;
+  publisherDisplayName: string;
+  publisherAvatarUrl: string | null;
 };
 
 export type CreatorUpdateFormIssue =
@@ -119,7 +148,8 @@ export type CreatorUpdateFormIssue =
   | 'expiresDateMissing'
   | 'expiresDateInvalid'
   | 'expiresDatePast'
-  | 'kindRequired';
+  | 'kindRequired'
+  | 'publisherRequired';
 
 export type CreatorUpdateWritePayload = {
   kind: CreatorUpdateKind;
@@ -129,7 +159,8 @@ export type CreatorUpdateWritePayload = {
   expires_at: string | null;
   /** Omitted on published edits so the server keeps the stored deadline. */
   promotion_ends_at?: string | null;
-  publisher?: 'inigo';
+  publisher?: 'inigo' | 'on_behalf';
+  publisher_user_id?: number;
   expected_updated_at?: string;
 };
 
@@ -230,6 +261,10 @@ export function parseCreatorUpdateRecord(value: unknown): CreatorUpdateRecord | 
     status: value.status,
     publisherId: asPositiveInt(value.publisher_id),
     createdById: asPositiveInt(value.created_by_id),
+    publisherDisplayName: usefulCreatorUpdatePublicName(value.publisher_display_name),
+    publisherAvatarUrl: creatorUpdatePublicAvatarUrl(value.publisher_avatar_url),
+    createdByDisplayName: usefulCreatorUpdatePublicName(value.created_by_display_name),
+    createdByAvatarUrl: creatorUpdatePublicAvatarUrl(value.created_by_avatar_url),
     worldSignalId: asPositiveInt(value.world_signal_id),
     title: typeof value.title === 'string' ? value.title : '',
     body: typeof value.body === 'string' ? value.body : '',
@@ -457,6 +492,152 @@ export function creatorUpdatePreviewPhotoUrl(input: {
   return null;
 }
 
+export function usefulCreatorUpdatePublicName(value: unknown): string | null {
+  const trimmed = asTrimmedString(value);
+  if (!trimmed || trimmed.includes('@')) return null;
+  return trimmed;
+}
+
+export function creatorUpdatePublicAvatarUrl(value: unknown): string | null {
+  const trimmed = asTrimmedString(value);
+  if (!trimmed) return null;
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) return trimmed;
+  return null;
+}
+
+export function creatorUpdateCreatedOnBehalf(
+  record: Pick<CreatorUpdateRecord, 'publisherId' | 'createdById'> | null | undefined,
+): boolean {
+  return Boolean(
+    record?.publisherId && record.createdById && record.publisherId !== record.createdById,
+  );
+}
+
+export function creatorUpdateOperatorIdentity(
+  record: Pick<CreatorUpdateRecord, 'createdByDisplayName' | 'createdByAvatarUrl'> | null | undefined,
+): { displayName: string; avatarUrl: string | null } | null {
+  const displayName = usefulCreatorUpdatePublicName(record?.createdByDisplayName);
+  if (!displayName) return null;
+  return {
+    displayName,
+    avatarUrl: creatorUpdatePublicAvatarUrl(record?.createdByAvatarUrl),
+  };
+}
+
+export function creatorUpdatePublisherSearchQueryKey(
+  query: CreatorUpdatePublisherSearchQuery,
+): string {
+  return `${query.q.trim().toLowerCase()}:${query.limit}:${query.offset}`;
+}
+
+export function creatorUpdatePublisherSearchRequestPath(
+  query: CreatorUpdatePublisherSearchQuery,
+): string {
+  const params = new URLSearchParams();
+  params.set('q', query.q.trim());
+  params.set(
+    'limit',
+    String(
+      Math.min(
+        CREATOR_UPDATE_PUBLISHER_SEARCH_LIMIT_MAX,
+        Math.max(1, query.limit || CREATOR_UPDATE_PUBLISHER_SEARCH_LIMIT),
+      ),
+    ),
+  );
+  params.set('offset', String(Math.max(0, query.offset || 0)));
+  const qs = params.toString();
+  return qs ? `${CREATOR_UPDATE_PUBLISHER_SEARCH_PATH}?${qs}` : CREATOR_UPDATE_PUBLISHER_SEARCH_PATH;
+}
+
+export function parseCreatorUpdatePublisherOption(
+  value: unknown,
+): CreatorUpdatePublisherOption | null {
+  if (!isRecord(value)) return null;
+  const userId = asPositiveInt(value.user_id);
+  if (userId == null) return null;
+  return {
+    userId,
+    displayName: usefulCreatorUpdatePublicName(value.display_name) ?? '',
+    avatarUrl: creatorUpdatePublicAvatarUrl(value.avatar_url),
+  };
+}
+
+export function parseCreatorUpdatePublisherSearchPage(
+  value: unknown,
+): CreatorUpdatePublisherSearchPage | null {
+  if (!isRecord(value) || !Array.isArray(value.publishers)) return null;
+  const publishers: CreatorUpdatePublisherOption[] = [];
+  for (const row of value.publishers) {
+    const parsed = parseCreatorUpdatePublisherOption(row);
+    if (parsed) publishers.push(parsed);
+  }
+  const limit =
+    typeof value.limit === 'number' && Number.isInteger(value.limit) && value.limit > 0
+      ? Math.min(value.limit, CREATOR_UPDATE_PUBLISHER_SEARCH_LIMIT_MAX)
+      : CREATOR_UPDATE_PUBLISHER_SEARCH_LIMIT;
+  const offset =
+    typeof value.offset === 'number' && Number.isInteger(value.offset) && value.offset >= 0
+      ? value.offset
+      : 0;
+  const count =
+    typeof value.count === 'number' && Number.isFinite(value.count)
+      ? Math.max(0, Math.round(value.count))
+      : publishers.length;
+  return { publishers, limit, offset, count };
+}
+
+export function creatorUpdateEditorPreviewIdentity(input: {
+  record?: Pick<
+    CreatorUpdateRecord,
+    'publisherId' | 'createdById' | 'publisherDisplayName' | 'publisherAvatarUrl'
+  > | null;
+  publisher: CreatorUpdatePublisherChoice;
+  selectedName?: string | null;
+  selectedAvatarUrl?: string | null;
+  officialLabel: string;
+  bootstrapName?: string | null;
+  bootstrapPhotoUrl?: string | null;
+  authDisplayName?: string | null;
+  authEmail?: string | null;
+  authPhotoUrl?: string | null;
+  fallback: string;
+}): { name: string; photoUrl: string | null } {
+  const storedName = usefulCreatorUpdatePublicName(input.record?.publisherDisplayName);
+  if (storedName) {
+    return {
+      name: storedName,
+      photoUrl: creatorUpdatePublicAvatarUrl(input.record?.publisherAvatarUrl),
+    };
+  }
+  if (input.publisher === 'inigo') {
+    return { name: input.officialLabel, photoUrl: null };
+  }
+  if (input.publisher === 'on_behalf') {
+    return {
+      name: usefulCreatorUpdatePublicName(input.selectedName) || input.fallback,
+      photoUrl: creatorUpdatePublicAvatarUrl(input.selectedAvatarUrl),
+    };
+  }
+  if (creatorUpdateCreatedOnBehalf(input.record)) {
+    return { name: input.fallback, photoUrl: null };
+  }
+  return {
+    name: creatorUpdatePreviewDisplayName({
+      official: false,
+      officialLabel: input.officialLabel,
+      bootstrapName: input.bootstrapName,
+      authDisplayName: input.authDisplayName,
+      authEmail: input.authEmail,
+      fallback: input.fallback,
+    }),
+    photoUrl: creatorUpdatePreviewPhotoUrl({
+      official: false,
+      bootstrapPhotoUrl: input.bootstrapPhotoUrl,
+      authPhotoUrl: input.authPhotoUrl,
+    }),
+  };
+}
+
 export function creatorUpdateExternalHostname(value: string): string | null {
   if (!isValidHttpsUrl(value)) return null;
   try {
@@ -488,6 +669,9 @@ export function emptyCreatorUpdateForm(): CreatorUpdateFormValues {
     relevanceMode: 'open',
     legacyPromotionEndsAt: null,
     publisher: 'self',
+    publisherUserId: null,
+    publisherDisplayName: '',
+    publisherAvatarUrl: null,
   };
 }
 
@@ -502,6 +686,9 @@ export function formFromCreatorUpdate(record: CreatorUpdateRecord): CreatorUpdat
     relevanceMode: record.kind === 'invitation' && expiresDate ? 'until_date' : 'open',
     legacyPromotionEndsAt: record.kind === 'invitation' ? record.promotionEndsAt : null,
     publisher: 'self',
+    publisherUserId: record.publisherId,
+    publisherDisplayName: record.publisherDisplayName ?? '',
+    publisherAvatarUrl: record.publisherAvatarUrl,
   };
 }
 
@@ -517,19 +704,34 @@ export function creatorUpdateFormsEqual(
     left.expiresDate === right.expiresDate &&
     left.relevanceMode === right.relevanceMode &&
     left.legacyPromotionEndsAt === right.legacyPromotionEndsAt &&
-    left.publisher === right.publisher
+    left.publisher === right.publisher &&
+    left.publisherUserId === right.publisherUserId &&
+    left.publisherDisplayName === right.publisherDisplayName &&
+    left.publisherAvatarUrl === right.publisherAvatarUrl
   );
 }
 
 export function validateCreatorUpdateForm(
   values: CreatorUpdateFormValues,
-  options: { requireComplete: boolean; now?: number; timeZone?: string } = { requireComplete: false },
+  options: {
+    requireComplete: boolean;
+    requirePublisher?: boolean;
+    now?: number;
+    timeZone?: string;
+  } = { requireComplete: false },
 ): CreatorUpdateFormIssue[] {
   const issues: CreatorUpdateFormIssue[] = [];
   const now = options.now ?? Date.now();
   const timeZone = options.timeZone ?? CREATOR_UPDATE_TIME_ZONE;
   const today = reportingDateInTimeZone(now, timeZone);
   if (!isCreatorUpdateKind(values.kind)) issues.push('kindRequired');
+  if (
+    options.requirePublisher &&
+    values.publisher === 'on_behalf' &&
+    (values.publisherUserId == null || values.publisherUserId < 1)
+  ) {
+    issues.push('publisherRequired');
+  }
   const title = values.title.trim();
   const body = values.body.trim();
   if (options.requireComplete && !title) issues.push('titleRequired');
@@ -572,6 +774,7 @@ export function buildCreatorUpdateWritePayload(
   options?: {
     expectedUpdatedAt?: string | null;
     allowOfficialPublisher?: boolean;
+    allowOnBehalfPublisher?: boolean;
     timeZone?: string;
     record?: Pick<CreatorUpdateRecord, 'kind' | 'publishedAt' | 'promotionEndsAt'> | null;
   },
@@ -591,10 +794,52 @@ export function buildCreatorUpdateWritePayload(
     payload.promotion_ends_at = creatorUpdateWritePromotionEndsAt(values, options?.record ?? null);
   }
   if (options?.expectedUpdatedAt) payload.expected_updated_at = options.expectedUpdatedAt;
-  if (options?.allowOfficialPublisher && values.publisher === 'inigo') {
-    payload.publisher = 'inigo';
+  // Publisher identity is create-only. PATCH must never send publisher fields.
+  if (!options?.expectedUpdatedAt) {
+    if (options?.allowOfficialPublisher && values.publisher === 'inigo') {
+      payload.publisher = 'inigo';
+    } else if (
+      options?.allowOnBehalfPublisher &&
+      values.publisher === 'on_behalf' &&
+      values.publisherUserId != null &&
+      values.publisherUserId > 0
+    ) {
+      payload.publisher = 'on_behalf';
+      payload.publisher_user_id = values.publisherUserId;
+    }
   }
   return payload;
+}
+
+export function creatorUpdatePatchPayload(
+  payload: CreatorUpdateWritePayload | { image: null; expected_updated_at: string },
+): CreatorUpdateWritePayload | { image: null; expected_updated_at: string } {
+  if ('image' in payload) return payload;
+  const next = { ...payload };
+  delete next.publisher;
+  delete next.publisher_user_id;
+  return next;
+}
+
+export function creatorUpdateFailureMessageKey(reasonCode: string | null | undefined):
+  | 'errorOnBehalfForbidden'
+  | 'errorCreatorUpdatesForbidden'
+  | 'errorPublisherIneligible'
+  | 'publisherLocked'
+  | 'errorInigoUnavailable'
+  | null {
+  if (reasonCode === 'creator_updates_on_behalf_forbidden') {
+    return 'errorOnBehalfForbidden';
+  }
+  if (reasonCode === 'creator_updates_forbidden') {
+    return 'errorCreatorUpdatesForbidden';
+  }
+  if (reasonCode === 'ineligible_publisher' || reasonCode === 'invalid_publisher') {
+    return 'errorPublisherIneligible';
+  }
+  if (reasonCode === 'publisher_immutable') return 'publisherLocked';
+  if (reasonCode === 'inigo_publish_unavailable') return 'errorInigoUnavailable';
+  return null;
 }
 
 export function creatorUpdateKindLocked(record: Pick<CreatorUpdateRecord, 'publishedAt'> | null): boolean {

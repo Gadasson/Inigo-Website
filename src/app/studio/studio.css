@@ -6667,7 +6667,9 @@ section.studio-sp-guidance__section--urgent {
 .studio-update-editor__count,
 .studio-update-preview__kind,
 .studio-updates__feedback,
-.studio-updates__live {
+.studio-updates__live,
+.studio-updates__publisher,
+.studio-updates__operator {
   margin: 0.25rem 0 0;
   color: #666660;
   font-size: 0.8125rem;
@@ -7451,6 +7453,19 @@ section.studio-sp-guidance__section--urgent {
   display: flex;
   gap: 0.75rem;
   align-items: center;
+}
+
+.studio-update-review__publisher {
+  margin: 0 0 0.2rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--inigo-charcoal);
+}
+
+.studio-update-review__operator {
+  margin: 0.2rem 0 0;
+  color: var(--studio-muted, #5c6570);
+  font-size: 0.8125rem;
 }
 
 .studio-update-review__status,

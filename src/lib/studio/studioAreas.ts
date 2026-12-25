@@ -300,6 +300,7 @@ export function studioHomeView(
     canReview: false,
     canPublish: false,
     canPublishAsInigo: false,
+    canCreateOnBehalf: false,
   };
   if (!access?.enabled) {
     return {
@@ -374,10 +375,11 @@ export function studioHomeView(
     creatorUpdates: showCreatorUpdates
       ? {
           enabled: true,
-          canCreate: true,
+          canCreate: access.creatorUpdates.canCreate === true,
           canReview: access.creatorUpdates.canReview === true,
           canPublish: access.creatorUpdates.canPublish === true,
           canPublishAsInigo: access.creatorUpdates.canPublishAsInigo === true,
+          canCreateOnBehalf: access.creatorUpdates.canCreateOnBehalf === true,
         }
       : emptyUpdates,
     showCreatorUpdatesReview,

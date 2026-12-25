@@ -17,9 +17,12 @@ import { creatorUpdateListCache } from '@/lib/studio/creatorUpdateCache';
 import {
   CREATOR_UPDATE_LIST_FILTERS,
   CREATOR_UPDATE_PAGE_SIZE,
+  creatorUpdateCreatedOnBehalf,
+  creatorUpdateFailureMessageKey,
   creatorUpdateHasLivePublication,
   creatorUpdateListImage,
   creatorUpdateListTitle,
+  creatorUpdateOperatorIdentity,
   creatorUpdatePendingLiveEdit,
   creatorUpdatePromotionDisplay,
   type CreatorUpdateListFilter,
@@ -122,13 +125,15 @@ export default function MyCreatorUpdates({ active = true }: Props) {
         setHasMore(payload.hasMore);
       } catch (err) {
         if (seq !== requestSeq.current || userIdRef.current !== accountId) return;
-        setError(parseCreatorUpdateApiFailure(err).detail);
+        const failure = parseCreatorUpdateApiFailure(err);
+        const messageKey = creatorUpdateFailureMessageKey(failure.reasonCode);
+        setError(messageKey ? t(messageKey) : failure.detail);
         setRows([]);
       } finally {
         if (seq === requestSeq.current) setLoading(false);
       }
     },
-    [getIdToken],
+    [getIdToken, t],
   );
 
   useEffect(() => {
@@ -164,7 +169,9 @@ export default function MyCreatorUpdates({ active = true }: Props) {
       setConfirm(null);
       await load(filter, page, { force: true });
     } catch (err) {
-      setError(parseCreatorUpdateApiFailure(err).detail);
+      const failure = parseCreatorUpdateApiFailure(err);
+      const messageKey = creatorUpdateFailureMessageKey(failure.reasonCode);
+      setError(messageKey ? t(messageKey) : failure.detail);
     } finally {
       setBusyId(null);
     }
@@ -254,6 +261,20 @@ export default function MyCreatorUpdates({ active = true }: Props) {
                           <Link href={creatorUpdateHref(row.id)} className="studio-updates__title">
                             {creatorUpdateListTitle(row) || t('untitled')}
                           </Link>
+                          {creatorUpdateCreatedOnBehalf(row) ? (
+                            <p className="studio-updates__publisher">
+                              {t('publishedAs', {
+                                name: row.publisherDisplayName || t('publisherUnknown'),
+                              })}
+                            </p>
+                          ) : null}
+                          {creatorUpdateCreatedOnBehalf(row) && creatorUpdateOperatorIdentity(row) ? (
+                            <p className="studio-updates__operator">
+                              {t('createdByOperator', {
+                                name: creatorUpdateOperatorIdentity(row)!.displayName,
+                              })}
+                            </p>
+                          ) : null}
                           {row.reviewFeedback ? (
                             <p className="studio-updates__feedback">{row.reviewFeedback}</p>
                           ) : null}
@@ -300,6 +321,20 @@ export default function MyCreatorUpdates({ active = true }: Props) {
                     <p>
                       {row.kind === 'invitation' ? t('kindInvitation') : t('kindMessage')} · {statusLabel(row)}
                     </p>
+                    {creatorUpdateCreatedOnBehalf(row) ? (
+                      <p className="studio-updates__publisher">
+                        {t('publishedAs', {
+                          name: row.publisherDisplayName || t('publisherUnknown'),
+                        })}
+                      </p>
+                    ) : null}
+                    {creatorUpdateCreatedOnBehalf(row) && creatorUpdateOperatorIdentity(row) ? (
+                      <p className="studio-updates__operator">
+                        {t('createdByOperator', {
+                          name: creatorUpdateOperatorIdentity(row)!.displayName,
+                        })}
+                      </p>
+                    ) : null}
                     <p>{promotionLabel(row)}</p>
                     {row.reviewFeedback ? <p className="studio-updates__feedback">{row.reviewFeedback}</p> : null}
                   </div>

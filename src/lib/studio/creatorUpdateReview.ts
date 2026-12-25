@@ -34,6 +34,8 @@ export type CreatorUpdateReviewRecord = Omit<CreatorUpdateRecord, 'permittedActi
   permittedActions: CreatorUpdateEditorialActions;
   publisherDisplayName: string | null;
   publisherPhotoUrl: string | null;
+  createdByDisplayName: string | null;
+  createdByAvatarUrl: string | null;
 };
 
 export type CreatorUpdateReviewListPage = {
@@ -117,11 +119,42 @@ export function parseCreatorUpdatePublisherIdentity(value: unknown): {
     usefulPublicName(nested?.display_name) ||
     usefulPublicName(combined);
   const photoUrl =
+    httpsUrl(value.publisher_avatar_url) ||
+    publicAvatarUrl(value.publisher_avatar_url) ||
     httpsUrl(value.publisher_photo_url) ||
+    publicAvatarUrl(value.publisher_photo_url) ||
     httpsUrl(value.publisher_profile_image) ||
+    publicAvatarUrl(value.publisher_profile_image) ||
     httpsUrl(nested?.profile_image) ||
+    publicAvatarUrl(nested?.avatar_url) ||
     httpsUrl(nested?.photo_url);
   return { displayName, photoUrl };
+}
+
+function publicAvatarUrl(value: unknown): string | null {
+  const trimmed = asTrimmedString(value);
+  if (!trimmed) return null;
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) return trimmed;
+  return null;
+}
+
+/** Operator identity only when the backend explicitly supplies a public name. */
+export function parseCreatorUpdateCreatedByIdentity(value: unknown): {
+  displayName: string | null;
+  photoUrl: string | null;
+} {
+  if (!isRecord(value)) return { displayName: null, photoUrl: null };
+  const nested = nestedRecord(value.created_by);
+  return {
+    displayName:
+      usefulPublicName(value.created_by_display_name) ||
+      usefulPublicName(nested?.display_name) ||
+      usefulPublicName(nested?.public_display_name),
+    photoUrl:
+      publicAvatarUrl(value.created_by_avatar_url) ||
+      publicAvatarUrl(nested?.avatar_url) ||
+      publicAvatarUrl(nested?.profile_image),
+  };
 }
 
 function parseEditorialActions(value: unknown): CreatorUpdateEditorialActions {
@@ -156,11 +189,14 @@ export function parseCreatorUpdateReviewRecord(value: unknown): CreatorUpdateRev
   const base = parseCreatorUpdateRecord(value);
   if (!base || !isRecord(value)) return null;
   const identity = parseCreatorUpdatePublisherIdentity(value);
+  const createdBy = parseCreatorUpdateCreatedByIdentity(value);
   return {
     ...base,
     permittedActions: parseEditorialActions(value.permitted_actions),
     publisherDisplayName: identity.displayName,
     publisherPhotoUrl: identity.photoUrl,
+    createdByDisplayName: createdBy.displayName,
+    createdByAvatarUrl: createdBy.photoUrl,
   };
 }
 

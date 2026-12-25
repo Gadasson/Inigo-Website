@@ -4,12 +4,17 @@ import {
   creatorUpdateEndPromotionPath,
   creatorUpdateImagePath,
   creatorUpdateListRequestPath,
+  creatorUpdatePublisherSearchRequestPath,
   creatorUpdateSubmitPath,
   creatorUpdateWithdrawPath,
   parseCreatorUpdateListPage,
+  parseCreatorUpdatePublisherSearchPage,
+  creatorUpdatePatchPayload,
   parseCreatorUpdateRecord,
   type CreatorUpdateListPage,
   type CreatorUpdateListQuery,
+  type CreatorUpdatePublisherSearchPage,
+  type CreatorUpdatePublisherSearchQuery,
   type CreatorUpdateRecord,
   type CreatorUpdateWritePayload,
 } from '@/lib/studio/creatorUpdate';
@@ -96,6 +101,23 @@ export async function getCreatorUpdate(
   );
 }
 
+export async function searchCreatorUpdatePublishers(
+  token: string | null,
+  query: CreatorUpdatePublisherSearchQuery,
+  signal?: AbortSignal,
+): Promise<CreatorUpdatePublisherSearchPage> {
+  return withToken(token, async (authToken) => {
+    const parsed = parseCreatorUpdatePublisherSearchPage(
+      await studioFetch<unknown>(creatorUpdatePublisherSearchRequestPath(query), {
+        token: authToken,
+        signal,
+      }),
+    );
+    if (!parsed) throw new StudioApiError('Invalid creator update publisher response', 500, null);
+    return parsed;
+  });
+}
+
 export async function createCreatorUpdate(
   token: string | null,
   payload: CreatorUpdateWritePayload,
@@ -123,7 +145,7 @@ export async function patchCreatorUpdate(
     requireRecord(
       await studioFetch<unknown>(creatorUpdateDetailPath(id), {
         method: 'PATCH',
-        body: payload,
+        body: creatorUpdatePatchPayload(payload),
         token: authToken,
         signal,
       }),

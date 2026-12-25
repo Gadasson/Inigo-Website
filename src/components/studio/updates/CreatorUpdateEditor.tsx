@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import {
+  canCreateCreatorUpdatesOnBehalf,
   canPublishCreatorUpdatesAsInigo,
   hasCreatorUpdatesStudioAccess,
 } from '@/lib/api/studioBootstrap';
@@ -26,8 +27,8 @@ import {
   creatorUpdateFormsEqual,
   creatorUpdateImageAccept,
   creatorUpdateKindLocked,
-  creatorUpdatePreviewDisplayName,
-  creatorUpdatePreviewPhotoUrl,
+  creatorUpdateEditorPreviewIdentity,
+  creatorUpdateFailureMessageKey,
   emptyCreatorUpdateForm,
   formFromCreatorUpdate,
   isValidHttpsUrl,
@@ -41,6 +42,7 @@ import {
 import { creatorUpdateHref, studioHomeHref } from '@/lib/studio/studioAreas';
 import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
 import CreatorUpdatePreview from './CreatorUpdatePreview';
+import CreatorUpdatePublisherSelector from './CreatorUpdatePublisherSelector';
 
 type Props = {
   mode: 'create' | 'edit';
@@ -57,7 +59,16 @@ const ISSUE_KEYS = {
   expiresDateInvalid: 'errorExpiresDateInvalid',
   expiresDatePast: 'errorExpiresDatePast',
   kindRequired: 'errorKindRequired',
+  publisherRequired: 'errorPublisherRequired',
 } as const satisfies Record<CreatorUpdateFormIssue, string>;
+
+function needsOnBehalfPublisher(
+  record: CreatorUpdateRecord | null,
+  onBehalfAllowed: boolean,
+  publisher: CreatorUpdateFormValues['publisher'],
+): boolean {
+  return !record && onBehalfAllowed && publisher === 'on_behalf';
+}
 
 async function readImageSize(file: File): Promise<{ width: number; height: number } | null> {
   if (typeof createImageBitmap !== 'function') return null;
@@ -79,6 +90,8 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   const allowed =
     status.state === 'connected' && hasCreatorUpdatesStudioAccess({ enabled, creatorUpdates });
   const officialAllowed = canPublishCreatorUpdatesAsInigo({ enabled, creatorUpdates });
+  const onBehalfAllowed = canCreateCreatorUpdatesOnBehalf({ enabled, creatorUpdates });
+  const personalAllowed = creatorUpdates.canCreate === true;
 
   const [record, setRecord] = useState<CreatorUpdateRecord | null>(null);
   const [values, setValues] = useState<CreatorUpdateFormValues>(emptyCreatorUpdateForm);
@@ -103,20 +116,22 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   const kindLocked = creatorUpdateKindLocked(record);
   const editable = mode === 'create' || record?.permittedActions.edit === true;
   const imageSrc = pendingPreview || (!removeImage ? record?.imageUrl ?? null : null);
-  const officialPublisher = values.publisher === 'inigo';
-  const publisherName = creatorUpdatePreviewDisplayName({
-    official: officialPublisher,
+  const previewIdentity = creatorUpdateEditorPreviewIdentity({
+    record,
+    publisher: values.publisher,
+    selectedName: values.publisherDisplayName,
+    selectedAvatarUrl: values.publisherAvatarUrl,
     officialLabel: t('publisherInigo'),
     bootstrapName: creatorIdentity.publicDisplayName,
+    bootstrapPhotoUrl: creatorIdentity.profileImageUrl,
     authDisplayName: user?.displayName,
     authEmail: user?.email,
+    authPhotoUrl: user?.photoURL,
     fallback: t('previewPublisherFallback'),
   });
-  const publisherPhotoUrl = creatorUpdatePreviewPhotoUrl({
-    official: officialPublisher,
-    bootstrapPhotoUrl: creatorIdentity.profileImageUrl,
-    authPhotoUrl: user?.photoURL,
-  });
+  const publisherName = previewIdentity.name;
+  const publisherPhotoUrl = previewIdentity.photoUrl;
+  const publisherLocked = record != null;
   const validExternalUrl = isValidHttpsUrl(values.externalUrl) ? values.externalUrl.trim() : null;
 
   const load = useCallback(async () => {
@@ -129,24 +144,33 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
       savedIdRef.current = detail.id;
       setRecord(detail);
       const next = formFromCreatorUpdate(detail);
-      if (detail.publisherId && user && detail.createdById && detail.publisherId !== detail.createdById) {
-        next.publisher = officialAllowed ? 'inigo' : 'self';
-      }
       setValues(next);
       setBaseline(next);
       setPendingFile(null);
       setRemoveImage(false);
       setSubmitted(detail.status === 'pending_review');
     } catch (err) {
-      setError(parseCreatorUpdateApiFailure(err).detail);
+      const failure = parseCreatorUpdateApiFailure(err);
+      const messageKey = creatorUpdateFailureMessageKey(failure.reasonCode);
+      setError(messageKey ? t(messageKey) : failure.detail);
     } finally {
       setLoading(false);
     }
-  }, [allowed, getIdToken, mode, officialAllowed, updateId, user]);
+  }, [allowed, getIdToken, mode, t, updateId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (mode !== 'create' || personalAllowed || !onBehalfAllowed) return;
+    setValues((current) =>
+      current.publisher === 'self' ? { ...current, publisher: 'on_behalf' } : current,
+    );
+    setBaseline((current) =>
+      current.publisher === 'self' ? { ...current, publisher: 'on_behalf' } : current,
+    );
+  }, [mode, onBehalfAllowed, personalAllowed]);
 
   useEffect(() => {
     if (!pendingFile) {
@@ -176,6 +200,12 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   const patchValues = (patch: Partial<CreatorUpdateFormValues>) => {
     setValues((current) => {
       const next = { ...current, ...patch };
+      if (record) {
+        next.publisher = current.publisher;
+        next.publisherUserId = current.publisherUserId;
+        next.publisherDisplayName = current.publisherDisplayName;
+        next.publisherAvatarUrl = current.publisherAvatarUrl;
+      }
       if (next.kind !== 'invitation') {
         next.relevanceMode = 'open';
       } else if (patch.kind === 'invitation' && next.expiresDate.trim()) {
@@ -199,7 +229,6 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
     savedIdRef.current = current.id;
     setRecord(current);
     const next = formFromCreatorUpdate(current);
-    if (values.publisher === 'inigo') next.publisher = 'inigo';
     setValues(next);
     setBaseline(next);
     if (!keepPendingFile) setPendingFile(null);
@@ -228,10 +257,25 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
     requireComplete: boolean,
     options?: { navigateOnCreate?: boolean },
   ): Promise<CreatorUpdateRecord | null> => {
-    const issues = validateCreatorUpdateForm(values, { requireComplete });
+    const issues = validateCreatorUpdateForm(values, {
+      requireComplete,
+      requirePublisher: needsOnBehalfPublisher(record, onBehalfAllowed, values.publisher),
+    });
     setFieldIssues(issues);
     if (issues.length > 0) {
       setError(t(ISSUE_KEYS[issues[0]!]));
+      return null;
+    }
+    if (!record && values.publisher === 'self' && !personalAllowed) {
+      setError(t('errorPublisherRequired'));
+      return null;
+    }
+    if (!record && values.publisher === 'inigo' && !officialAllowed) {
+      setError(t('errorInigoUnavailable'));
+      return null;
+    }
+    if (!record && values.publisher === 'on_behalf' && !onBehalfAllowed) {
+      setError(t('errorOnBehalfForbidden'));
       return null;
     }
     const token = await getIdToken();
@@ -241,6 +285,7 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
     const payload = buildCreatorUpdateWritePayload(values, {
       expectedUpdatedAt: current?.updatedAt,
       allowOfficialPublisher: officialAllowed && createdNow,
+      allowOnBehalfPublisher: onBehalfAllowed && createdNow,
       record: current,
     });
     if (!current) {
@@ -285,11 +330,14 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
       await persist(false);
     } catch (err) {
       const failure = parseCreatorUpdateApiFailure(err);
+      const mapped = creatorUpdateFailureMessageKey(failure.reasonCode);
       if (failure.reasonCode === 'concurrency_conflict') {
         setError(t('errorConcurrency'));
         await load();
       } else if (failure.field === 'promotion_ends_at') {
         setError(t('errorPromotionAfterExpiry'));
+      } else if (mapped) {
+        setError(t(mapped));
       } else {
         setError(failure.detail || t('errorGeneric'));
       }
@@ -316,6 +364,7 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
       if (mode === 'create') router.replace(creatorUpdateHref(submittedRecord.id));
     } catch (err) {
       const failure = parseCreatorUpdateApiFailure(err);
+      const mapped = creatorUpdateFailureMessageKey(failure.reasonCode);
       if (failure.reasonCode === 'concurrency_conflict') {
         setError(t('errorConcurrency'));
         await load();
@@ -323,6 +372,8 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
         setError(t('errorPromotionAfterExpiry'));
       } else if (failure.reasonCode === 'kind_immutable') {
         setError(t('kindLocked'));
+      } else if (mapped) {
+        setError(t(mapped));
       } else {
         setError(failure.detail || t('errorGeneric'));
       }
@@ -386,6 +437,18 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
               <h1>{mode === 'create' ? t('createHeading') : t('editHeading')}</h1>
               <p>{t('createPrompt')}</p>
             </header>
+
+            {onBehalfAllowed ? (
+              <CreatorUpdatePublisherSelector
+                values={values}
+                record={record}
+                locked={publisherLocked}
+                disabled={busy || !editable}
+                allowSelf={personalAllowed}
+                allowInigo={officialAllowed}
+                onChange={patchValues}
+              />
+            ) : null}
 
             {record?.reviewFeedback ? (
               <div className="studio-update-editor__feedback" role="status">
@@ -603,7 +666,7 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
               </section>
             )}
 
-            {officialAllowed && mode === 'create' ? (
+            {officialAllowed && !onBehalfAllowed && mode === 'create' && !record ? (
               <details className="studio-update-advanced">
                 <summary>{t('additionalOptions')}</summary>
                 <fieldset className="studio-update-publisher">

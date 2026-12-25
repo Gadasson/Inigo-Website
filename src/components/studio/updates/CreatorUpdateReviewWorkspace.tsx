@@ -301,12 +301,16 @@ export default function CreatorUpdateReviewWorkspace({ updateId }: { updateId: n
                     </span>
                   )}
                   <div>
+                    <p className="studio-update-review__publisher">{identityName}</p>
                     <h1>{record.title.trim() || updatesT('untitled')}</h1>
                     <p className="studio-cr-queue__meta">
-                      {identityName}
-                      {' · '}
                       {record.kind === 'invitation' ? updatesT('kindInvitation') : updatesT('kindMessage')}
                     </p>
+                    {record.createdByDisplayName ? (
+                      <p className="studio-update-review__operator">
+                        {t('createdByOperator', { name: record.createdByDisplayName })}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <p className="studio-update-review__status">
