@@ -29,10 +29,13 @@ import {
   type CreatorUpdateEditorialAction,
   type CreatorUpdateReviewRecord,
 } from '@/lib/studio/creatorUpdateReview';
+import { creatorUpdateVideoFailureMessageKey, formatCreatorUpdateVideoTime, type CreatorUpdateVideo } from '@/lib/studio/creatorUpdateVideo';
 import { formatSessionDate } from '@/lib/studio/formatSessionDate';
 import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
+import { useCreatorUpdatePreviewRefresh } from '@/hooks/useCreatorUpdatePreviewRefresh';
 import CreatorUpdatePreview from '@/components/studio/updates/CreatorUpdatePreview';
 import CreatorUpdateReviewExternalLink from '@/components/studio/updates/CreatorUpdateReviewExternalLink';
+import CreatorUpdateVideoPlayer from '@/components/studio/updates/CreatorUpdateVideoPlayer';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
 
 type ConfirmKind = 'reject' | 'withdraw' | 'end_promotion';
@@ -58,6 +61,8 @@ function ReviewImageAndLink({
   imageUrl,
   imageChanged,
   imageNone,
+  video,
+  videoSegment,
   url,
   urlChanged,
   linkHeading,
@@ -67,12 +72,15 @@ function ReviewImageAndLink({
   imageUrl: string | null;
   imageChanged?: boolean;
   imageNone: string;
+  video?: CreatorUpdateVideo | null;
+  videoSegment?: string | null;
   url: string | null;
   urlChanged?: boolean;
   linkHeading?: string;
   removedUrlLabel?: string;
   removedUrlValue?: string;
 }) {
+  const showVideo = !imageUrl && video != null;
   return (
     <>
       {imageUrl ? (
@@ -85,12 +93,34 @@ function ReviewImageAndLink({
           <img className="studio-update-review__image" src={imageUrl} alt="" />
         </div>
       ) : null}
+      {showVideo ? (
+        <div
+          className={`studio-update-review__image-frame studio-update-review__video-frame${
+            imageChanged ? ' studio-update-review__field--changed' : ''
+          }`}
+        >
+          <CreatorUpdateVideoPlayer video={video} />
+          {videoSegment ? (
+            <p className="studio-update-review__video-meta">
+              <bdi dir="ltr">{videoSegment}</bdi>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {url ? (
         <CreatorUpdateReviewExternalLink url={url} changed={urlChanged} heading={linkHeading} />
       ) : urlChanged && removedUrlLabel && removedUrlValue ? (
         <FieldValue label={removedUrlLabel} value={removedUrlValue} changed />
       ) : null}
-      {imageUrl ? null : <p className="studio-update-review__value">{imageNone}</p>}
+      {imageUrl || showVideo ? null : (
+        <p
+          className={`studio-update-review__value${
+            imageChanged ? ' studio-update-review__field--changed' : ''
+          }`}
+        >
+          {imageNone}
+        </p>
+      )}
     </>
   );
 }
@@ -114,6 +144,12 @@ export default function CreatorUpdateReviewWorkspace({ updateId }: { updateId: n
   const [actionError, setActionError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
+  const previewRefresh = useCreatorUpdatePreviewRefresh({
+    record,
+    enabled: !loading && !busyAction && record?.id === updateId,
+    fetchDetail: async (id, signal) => getCreatorUpdateReview(await getIdToken(), id, signal),
+    setRecord,
+  });
   const feedbackDirty = feedback.trim().length > 0;
   useStudioUnsavedFlag('creator-update-review', feedbackDirty && !busyAction);
 
@@ -158,8 +194,18 @@ export default function CreatorUpdateReviewWorkspace({ updateId }: { updateId: n
   const dateLabel = (value: string | null | undefined) =>
     formatSessionDate(value ?? undefined, locale) || t('dateNone');
 
+  const videoSegment = (video: CreatorUpdateVideo | null | undefined) => {
+    if (!video || video.trimStartMs == null || video.trimEndMs == null) return null;
+    if (video.trimEndMs <= video.trimStartMs) return null;
+    return updatesT('videoSegmentSummary', {
+      start: formatCreatorUpdateVideoTime(video.trimStartMs),
+      end: formatCreatorUpdateVideoTime(video.trimEndMs),
+      duration: formatCreatorUpdateVideoTime(video.trimEndMs - video.trimStartMs),
+    });
+  };
+
   const runAction = async (action: CreatorUpdateEditorialAction) => {
-    if (!record || busyAction) return;
+    if (!record || busyAction || record.permittedActions[action] !== true) return;
     if (action === 'request_changes' || action === 'reject') {
       const issue = validateCreatorUpdateReviewFeedback(feedback);
       if (issue) {
@@ -196,6 +242,10 @@ export default function CreatorUpdateReviewWorkspace({ updateId }: { updateId: n
       if (failure.reasonCode === 'concurrency_conflict' || failure.status === 409) {
         setActionError(t('errorConcurrency'));
         setReloadKey((value) => value + 1);
+      } else if (failure.reasonCode === 'creator_update_video_disabled' || failure.reasonCode === 'creator_update_video_pilot_forbidden' || failure.reasonCode === 'creator_update_video_publication_restricted') {
+        if (action === 'approve') setRecord(current => current && current.id === record.id ? { ...current, permittedActions: { ...current.permittedActions, approve: false } } : current);
+        const key = creatorUpdateVideoFailureMessageKey(failure.reasonCode);
+        setActionError(key ? updatesT(key) : t('errorGeneric'));
       } else if (failure.field === 'feedback') {
         setFeedbackIssue(t('feedbackRequired'));
       } else {
@@ -261,6 +311,10 @@ export default function CreatorUpdateReviewWorkspace({ updateId }: { updateId: n
           {t('backToQueue')}
         </Link>
 
+        {previewRefresh.failure ? <div role="alert">
+          <p>{updatesT(previewRefresh.failure === 'conflict' ? 'videoPreviewConflict' : 'videoPreviewRefreshFailed')}</p>
+          {previewRefresh.failure === 'failed' ? <button type="button" disabled={previewRefresh.busy} onClick={() => void previewRefresh.refresh()}>{updatesT('videoRetry')}</button> : null}
+        </div> : null}
         {loading ? (
           <p className="studio-session-list__status" role="status">
             {t('loadingDetail')}
@@ -350,6 +404,8 @@ export default function CreatorUpdateReviewWorkspace({ updateId }: { updateId: n
                   <ReviewImageAndLink
                     imageUrl={publicVersion.imageUrl}
                     imageNone={t('imageNone')}
+                    video={publicVersion.video}
+                    videoSegment={videoSegment(publicVersion.video)}
                     url={publicVersion.externalUrl}
                     linkHeading={t('approvedExternalLinkHeading')}
                   />
@@ -382,8 +438,10 @@ export default function CreatorUpdateReviewWorkspace({ updateId }: { updateId: n
                   <FieldValue label={updatesT('bodyLabel')} value={record.body} changed={changed?.body} />
                   <ReviewImageAndLink
                     imageUrl={record.imageUrl}
-                    imageChanged={changed?.image}
+                    imageChanged={changed ? changed.image || changed.video : undefined}
                     imageNone={t('imageNone')}
+                    video={record.video}
+                    videoSegment={videoSegment(record.video)}
                     url={record.externalUrl}
                     urlChanged={changed?.url}
                     linkHeading={publicVersion ? t('proposedExternalLinkHeading') : undefined}
@@ -540,6 +598,7 @@ export default function CreatorUpdateReviewWorkspace({ updateId }: { updateId: n
                     body={publicVersion.body}
                     imageSrc={publicVersion.imageUrl}
                     externalUrl={publicVersion.externalUrl ?? ''}
+                    video={publicVersion.video}
                   />
                 </div>
               ) : null}
@@ -556,6 +615,7 @@ export default function CreatorUpdateReviewWorkspace({ updateId }: { updateId: n
                     body={record.body}
                     imageSrc={record.imageUrl}
                     externalUrl={record.externalUrl ?? ''}
+                    video={record.video}
                   />
                 </div>
               ) : null}

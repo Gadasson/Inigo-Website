@@ -309,6 +309,9 @@ describe('creator updates contract and form', () => {
         withdraw: true,
         end_promotion: true,
         upload_image: false,
+        upload_video: false,
+        remove_video: false,
+        retry_video: false,
       },
     });
     assert.equal(creatorUpdatePendingLiveEdit(publishedPending), true);
@@ -509,6 +512,7 @@ describe('creator updates list presentation and cache', () => {
         title: 'Sunday workshop',
         body: 'A free gathering.',
         imageUrl: null,
+        video: null,
         externalUrl: null,
         expiresAt: null,
         promotionEndsAt: '2026-12-31T00:00:00+02:00',

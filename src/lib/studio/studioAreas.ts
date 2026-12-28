@@ -380,6 +380,8 @@ export function studioHomeView(
           canPublish: access.creatorUpdates.canPublish === true,
           canPublishAsInigo: access.creatorUpdates.canPublishAsInigo === true,
           canCreateOnBehalf: access.creatorUpdates.canCreateOnBehalf === true,
+          canUploadVideo: access.creatorUpdates.canUploadVideo === true,
+          video: access.creatorUpdates.video,
         }
       : emptyUpdates,
     showCreatorUpdatesReview,

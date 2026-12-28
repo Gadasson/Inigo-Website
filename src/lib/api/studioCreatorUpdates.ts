@@ -13,11 +13,24 @@ import {
   parseCreatorUpdateRecord,
   type CreatorUpdateListPage,
   type CreatorUpdateListQuery,
+  type CreatorUpdateMediaRemovalPayload,
   type CreatorUpdatePublisherSearchPage,
   type CreatorUpdatePublisherSearchQuery,
   type CreatorUpdateRecord,
   type CreatorUpdateWritePayload,
 } from '@/lib/studio/creatorUpdate';
+import {
+  creatorUpdateVideoPath,
+  creatorUpdateVideoRetryPath,
+  creatorUpdateVideoUploadCancelPath,
+  creatorUpdateVideoUploadIntentPath,
+  parseCreatorUpdateVideoStatusSnapshot,
+  parseCreatorUpdateVideoUploadIntent,
+  type CreatorUpdateVideoAttachPayload,
+  type CreatorUpdateVideoStatusSnapshot,
+  type CreatorUpdateVideoUploadIntent,
+  type CreatorUpdateVideoUploadIntentRequest,
+} from '@/lib/studio/creatorUpdateVideo';
 
 export type CreatorUpdateApiFailure = {
   reasonCode: string | null;
@@ -138,7 +151,7 @@ export async function createCreatorUpdate(
 export async function patchCreatorUpdate(
   token: string | null,
   id: number,
-  payload: CreatorUpdateWritePayload | { image: null; expected_updated_at: string },
+  payload: CreatorUpdateWritePayload | CreatorUpdateMediaRemovalPayload,
   signal?: AbortSignal,
 ): Promise<CreatorUpdateRecord> {
   return withToken(token, async (authToken) =>
@@ -184,6 +197,90 @@ export async function uploadCreatorUpdateImage(
       }),
     );
   });
+}
+
+export async function requestCreatorUpdateVideoUploadIntent(
+  token: string | null,
+  id: number,
+  request: CreatorUpdateVideoUploadIntentRequest,
+  signal?: AbortSignal,
+): Promise<CreatorUpdateVideoUploadIntent> {
+  return withToken(token, async (authToken) => {
+    const parsed = parseCreatorUpdateVideoUploadIntent(
+      await studioFetch<unknown>(creatorUpdateVideoUploadIntentPath(id), {
+        method: 'POST',
+        body: request,
+        token: authToken,
+        signal,
+      }),
+    );
+    if (!parsed) throw new StudioApiError('Invalid creator update video upload intent', 500, null);
+    return parsed;
+  });
+}
+
+export async function cancelCreatorUpdateVideoUploadIntent(
+  token: string | null,
+  id: number,
+  uploadId: string,
+): Promise<void> {
+  await withToken(token, async (authToken) =>
+    studioFetch<unknown>(creatorUpdateVideoUploadCancelPath(id, uploadId), {
+      method: 'POST',
+      body: {},
+      token: authToken,
+    }),
+  );
+}
+
+export async function attachCreatorUpdateVideo(
+  token: string | null,
+  id: number,
+  payload: CreatorUpdateVideoAttachPayload,
+  signal?: AbortSignal,
+): Promise<CreatorUpdateRecord> {
+  return withToken(token, async (authToken) =>
+    requireRecord(
+      await studioFetch<unknown>(creatorUpdateVideoPath(id), {
+        method: 'POST',
+        body: payload,
+        token: authToken,
+        signal,
+      }),
+    ),
+  );
+}
+
+/** Lightweight processing status (`GET /video/`). */
+export async function getCreatorUpdateVideoStatus(
+  token: string | null,
+  id: number,
+  signal?: AbortSignal,
+): Promise<CreatorUpdateVideoStatusSnapshot> {
+  return withToken(token, async (authToken) => {
+    const parsed = parseCreatorUpdateVideoStatusSnapshot(
+      await studioFetch<unknown>(creatorUpdateVideoPath(id), { token: authToken, signal }),
+    );
+    if (!parsed) throw new StudioApiError('Invalid creator update video status', 500, null);
+    return parsed;
+  });
+}
+
+/** Re-runs processing for a retryable failure with the same source and selection. */
+export async function retryCreatorUpdateVideo(
+  token: string | null,
+  id: number,
+  signal?: AbortSignal,
+): Promise<CreatorUpdateRecord> {
+  return withToken(token, async (authToken) =>
+    requireRecord(
+      await studioFetch<unknown>(creatorUpdateVideoRetryPath(id), {
+        method: 'POST',
+        token: authToken,
+        signal,
+      }),
+    ),
+  );
 }
 
 export async function submitCreatorUpdate(

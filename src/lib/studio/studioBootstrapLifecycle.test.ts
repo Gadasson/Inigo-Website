@@ -406,3 +406,39 @@ describe('Studio bootstrap recovery', () => {
     );
   });
 });
+
+describe('Creator Update video access across account switches', () => {
+  it('clears access while switching and ignores a late response from the previous account', async () => {
+    const harness = createHarness();
+    const videoGranted = parseStudioAccess({
+      studio_access: { enabled: true, is_studio_creator: true, creator_updates: { enabled: true, can_create: true, can_upload_video: true } },
+      remote_config: { feature_gates: { creator_update_video_enabled: { enabled: true } } },
+    });
+    const videoDenied = parseStudioAccess({
+      studio_access: { enabled: true, is_studio_creator: true, creator_updates: { enabled: true, can_create: true, can_upload_video: false } },
+      remote_config: { feature_gates: { creator_update_video_enabled: { enabled: false } } },
+    });
+    harness.lifecycle.setUser('alice');
+    await harness.flush();
+    harness.fetches[0]!.resolve(result(videoGranted));
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().access?.creatorUpdates.canUploadVideo, true);
+    harness.lifecycle.refreshBackground();
+    await harness.flush();
+    const oldRequest = harness.fetches[1]!;
+    harness.lifecycle.setUser('bob');
+    assert.equal(harness.lifecycle.snapshot().userId, 'bob');
+    assert.equal(harness.lifecycle.snapshot().access, null);
+    assert.equal(harness.lifecycle.snapshot().phase, 'loading');
+    assert.equal(oldRequest.signal.aborted, true);
+    await harness.flush();
+    oldRequest.resolve(result(videoGranted));
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().access, null);
+    harness.fetches[2]!.resolve(result(videoDenied));
+    await harness.flush();
+    assert.equal(harness.lifecycle.snapshot().userId, 'bob');
+    assert.equal(harness.lifecycle.snapshot().access?.creatorUpdates.canUploadVideo, false);
+    harness.lifecycle.dispose();
+  });
+});

@@ -9,6 +9,12 @@ import {
   parseGuidedSessionOnBehalfAccess,
   type GuidedSessionOnBehalfAccess,
 } from '@/lib/api/studioGuidedSessionOnBehalf';
+import {
+  DISABLED_CREATOR_UPDATE_VIDEO_CONFIG,
+  creatorUpdateVideoConfigsEqual,
+  parseCreatorUpdateVideoConfig,
+  type CreatorUpdateVideoConfig,
+} from '@/lib/studio/creatorUpdateVideo';
 
 /** Django bootstrap endpoint — verifies Firebase token and reports Studio access. */
 export const STUDIO_BOOTSTRAP_PATH = '/api/me/bootstrap/';
@@ -87,6 +93,12 @@ export type CreatorUpdatesStudioAccess = {
   canPublish: boolean;
   canPublishAsInigo: boolean;
   canCreateOnBehalf: boolean;
+  canUploadVideo?: boolean;
+  /**
+   * Video authoring gate and limits from bootstrap `remote_config`. Missing
+   * means image-only authoring.
+   */
+  video?: CreatorUpdateVideoConfig;
 };
 
 export type StudioAccessContract = 'capabilities' | 'legacy' | 'invalid';
@@ -189,6 +201,7 @@ export const EMPTY_CREATOR_UPDATES_ACCESS: CreatorUpdatesStudioAccess = {
   canPublish: false,
   canPublishAsInigo: false,
   canCreateOnBehalf: false,
+  canUploadVideo: false,
 };
 
 export function emptyStudioCapabilities(): StudioCapabilities {
@@ -280,6 +293,8 @@ export function parsedStudioAccessEqual(
     left.creatorUpdates.canPublish === right.creatorUpdates.canPublish &&
     left.creatorUpdates.canPublishAsInigo === right.creatorUpdates.canPublishAsInigo &&
     left.creatorUpdates.canCreateOnBehalf === right.creatorUpdates.canCreateOnBehalf &&
+    left.creatorUpdates.canUploadVideo === right.creatorUpdates.canUploadVideo &&
+    creatorUpdateVideoConfigsEqual(left.creatorUpdates.video, right.creatorUpdates.video) &&
     studioAiAccessFieldsEqual(left.ai, right.ai) &&
     left.guidedSessionOnBehalf.canCreate === right.guidedSessionOnBehalf.canCreate &&
     left.guidedSessionOnBehalf.canCreateSelf === right.guidedSessionOnBehalf.canCreateSelf &&
@@ -351,7 +366,7 @@ function creatorImpactFrom(value: unknown): CreatorImpactStudioAccess {
   return { enabled: value.enabled === true };
 }
 
-function creatorUpdatesFrom(value: unknown): CreatorUpdatesStudioAccess {
+function creatorUpdatesFrom(value: unknown, remoteConfig: unknown): CreatorUpdatesStudioAccess {
   if (!isRecord(value)) return emptyCreatorUpdatesAccess();
   return {
     enabled: value.enabled === true,
@@ -360,7 +375,23 @@ function creatorUpdatesFrom(value: unknown): CreatorUpdatesStudioAccess {
     canPublish: value.can_publish === true,
     canPublishAsInigo: value.can_publish_as_inigo === true,
     canCreateOnBehalf: value.can_create_on_behalf === true,
+    canUploadVideo: value.can_upload_video === true,
+    video: parseCreatorUpdateVideoConfig(remoteConfig),
   };
+}
+
+/**
+ * Creator Update video authoring config. Requires the Creator Updates area
+ * and `remote_config.creator_update_video_enabled === true`.
+ */
+export function creatorUpdateVideoConfigFrom(
+  access: Pick<ParsedStudioAccess, 'enabled' | 'creatorUpdates'> | null | undefined,
+): CreatorUpdateVideoConfig {
+  if (!access?.enabled || access.creatorUpdates?.enabled !== true) {
+    return DISABLED_CREATOR_UPDATE_VIDEO_CONFIG;
+  }
+  const config = access.creatorUpdates.video ?? DISABLED_CREATOR_UPDATE_VIDEO_CONFIG;
+  return { ...config, enabled: config.enabled && access.creatorUpdates.canUploadVideo === true };
 }
 
 function hasAnyContentReviewPerm(access: ContentReviewStudioAccess): boolean {
@@ -450,7 +481,7 @@ export function parseStudioAccess(
   const dailyQuotes = dailyQuotesFrom(access.daily_quotes);
   const contentReview = contentReviewFrom(access.content_review);
   const creatorImpact = creatorImpactFrom(access.creator_impact);
-  const creatorUpdates = creatorUpdatesFrom(access.creator_updates);
+  const creatorUpdates = creatorUpdatesFrom(access.creator_updates, bootstrap?.remote_config);
   const ai = Object.prototype.hasOwnProperty.call(access, 'ai')
     ? parseStudioAiAccess(access.ai)
     : EMPTY_STUDIO_AI_ACCESS;

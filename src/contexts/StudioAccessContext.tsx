@@ -222,7 +222,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [session.phase, session.message, session.timedOut],
   );
-  const enabled = session.phase === 'connected' && session.access?.enabled === true;
+  const enabled = session.phase === 'connected' && session.userId === user?.uid && session.access?.enabled === true;
   const capabilities = enabled && session.access ? session.access.capabilities : emptyStudioCapabilities();
   const publishingLimits = session.access?.publishingLimits ?? EMPTY_LIMITS;
   const dailyDiscovery =

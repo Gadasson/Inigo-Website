@@ -18,6 +18,7 @@ import {
   CREATOR_UPDATE_REVIEW_FILTERS,
   creatorUpdateReviewItemHref,
   creatorUpdateReviewListImage,
+  creatorUpdateReviewListHasVideo,
   creatorUpdateReviewListTitle,
   creatorUpdateReviewQueueHref,
   creatorUpdateReviewVisibleRows,
@@ -46,8 +47,20 @@ const STATUS_KEYS = {
   withdrawn: 'status_withdrawn',
 } as const;
 
-function Thumb({ url }: { url: string | null }) {
+function Thumb({ url, video = false }: { url: string | null; video?: boolean }) {
   const [failed, setFailed] = useState(false);
+  if (video) {
+    return (
+      <span className="studio-update-thumb-video">
+        <Thumb url={url} />
+        <span className="studio-update-thumb-video__badge" aria-hidden>
+          <svg viewBox="0 0 12 12">
+            <path d="M4 2.5v7l5.5-3.5L4 2.5Z" fill="currentColor" />
+          </svg>
+        </span>
+      </span>
+    );
+  }
   if (!url || failed) {
     return (
       <span className="studio-update-thumb studio-update-thumb--empty" aria-hidden>
@@ -235,7 +248,7 @@ export default function CreatorUpdateReviewQueue() {
                       className="studio-cr-queue__row"
                       prefetch={false}
                     >
-                      <Thumb url={creatorUpdateReviewListImage(row)} />
+                      <Thumb url={creatorUpdateReviewListImage(row)} video={creatorUpdateReviewListHasVideo(row)} />
                       <div className="studio-cr-queue__main">
                         <div className="studio-cr-queue__title-row">
                           <p className="studio-cr-queue__title">

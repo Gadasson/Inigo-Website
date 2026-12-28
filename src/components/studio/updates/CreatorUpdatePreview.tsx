@@ -2,6 +2,8 @@
 
 import { useTranslations } from 'next-intl';
 import { isValidHttpsUrl, type CreatorUpdateKind } from '@/lib/studio/creatorUpdate';
+import type { CreatorUpdateVideo } from '@/lib/studio/creatorUpdateVideo';
+import CreatorUpdateVideoPlayer from './CreatorUpdateVideoPlayer';
 
 type Props = {
   publisherName: string;
@@ -11,6 +13,9 @@ type Props = {
   body: string;
   imageSrc: string | null;
   externalUrl: string;
+  video?: CreatorUpdateVideo | null;
+  videoPosterFallback?: string | null;
+  videoPending?: boolean;
 };
 
 export default function CreatorUpdatePreview({
@@ -21,12 +26,16 @@ export default function CreatorUpdatePreview({
   body,
   imageSrc,
   externalUrl,
+  video = null,
+  videoPosterFallback = null,
+  videoPending = false,
 }: Props) {
   const t = useTranslations('updates');
   const showCta = isValidHttpsUrl(externalUrl);
   const kindLabel = kind === 'invitation' ? t('kindInvitation') : t('kindMessage');
   const titleText = title.trim() ? title : t('previewTitlePlaceholder');
   const bodyText = body.trim() ? body : t('previewBodyPlaceholder');
+  const showVideo = !imageSrc && (video != null || videoPending);
 
   return (
     <aside className="studio-update-preview" aria-labelledby="studio-update-preview-heading">
@@ -59,6 +68,14 @@ export default function CreatorUpdatePreview({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="studio-update-preview__image" src={imageSrc} alt="" />
           </div>
+        ) : null}
+        {showVideo ? (
+          <CreatorUpdateVideoPlayer
+            video={video}
+            posterFallback={videoPosterFallback}
+            pending={videoPending}
+            className="studio-update-preview__video"
+          />
         ) : null}
         <h3 className="studio-update-preview__title">{titleText}</h3>
         <p className="studio-update-preview__body">{bodyText}</p>

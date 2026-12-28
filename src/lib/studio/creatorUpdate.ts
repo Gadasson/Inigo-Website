@@ -6,6 +6,7 @@ import {
   RECIPE_COVER_MIME_TYPES,
   validateRecipeCoverMeta,
 } from '@/lib/studio/recipeEditor';
+import { parseCreatorUpdateVideo, type CreatorUpdateVideo } from '@/lib/studio/creatorUpdateVideo';
 
 export const CREATOR_UPDATE_TIME_ZONE = 'Asia/Jerusalem';
 export const CREATOR_UPDATE_TITLE_MAX = 100;
@@ -41,6 +42,9 @@ export const CREATOR_UPDATE_ACTIONS = [
   'withdraw',
   'end_promotion',
   'upload_image',
+  'upload_video',
+  'remove_video',
+  'retry_video',
 ] as const;
 export type CreatorUpdateAction = (typeof CREATOR_UPDATE_ACTIONS)[number];
 
@@ -50,6 +54,7 @@ export type CreatorUpdateApprovedSnapshot = {
   title: string;
   body: string;
   imageUrl: string | null;
+  video: CreatorUpdateVideo | null;
   externalUrl: string | null;
   expiresAt: string | null;
   promotionEndsAt: string | null;
@@ -69,6 +74,8 @@ export type CreatorUpdateRecord = {
   title: string;
   body: string;
   imageUrl: string | null;
+  /** Working-copy video. Null for image-only or legacy records. */
+  video: CreatorUpdateVideo | null;
   externalUrl: string | null;
   expiresAt: string | null;
   promotionEndsAt: string | null;
@@ -178,6 +185,9 @@ const EMPTY_ACTIONS: CreatorUpdatePermittedActions = {
   withdraw: false,
   end_promotion: false,
   upload_image: false,
+  upload_video: false,
+  remove_video: false,
+  retry_video: false,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -234,15 +244,21 @@ function parseActions(value: unknown): CreatorUpdatePermittedActions {
     withdraw: value.withdraw === true,
     end_promotion: value.end_promotion === true,
     upload_image: value.upload_image === true,
+    upload_video: value.upload_video === true,
+    remove_video: value.remove_video === true,
+    retry_video: value.retry_video === true,
   };
 }
 
 function parseApproved(value: unknown): CreatorUpdateApprovedSnapshot | null {
   if (!isRecord(value)) return null;
+  const video = parseCreatorUpdateVideo(value.video);
   return {
     title: typeof value.title === 'string' ? value.title : '',
     body: typeof value.body === 'string' ? value.body : '',
-    imageUrl: asTrimmedString(value.image_url),
+    // For approved videos `image_url` repeats the poster for older clients.
+    imageUrl: video ? null : asTrimmedString(value.image_url),
+    video,
     externalUrl: asTrimmedString(value.external_url),
     expiresAt: asTrimmedString(value.expires_at),
     promotionEndsAt: asTrimmedString(value.promotion_ends_at),
@@ -270,6 +286,7 @@ export function parseCreatorUpdateRecord(value: unknown): CreatorUpdateRecord | 
     title: typeof value.title === 'string' ? value.title : '',
     body: typeof value.body === 'string' ? value.body : '',
     imageUrl: asTrimmedString(value.image_url),
+    video: parseCreatorUpdateVideo(value.video),
     externalUrl: asTrimmedString(value.external_url),
     expiresAt: asTrimmedString(value.expires_at),
     promotionEndsAt: asTrimmedString(value.promotion_ends_at),
@@ -825,10 +842,14 @@ export function buildCreatorUpdateWritePayload(
   return payload;
 }
 
+export type CreatorUpdateMediaRemovalPayload =
+  | { image: null; expected_updated_at: string }
+  | { video: null; expected_updated_at: string };
+
 export function creatorUpdatePatchPayload(
-  payload: CreatorUpdateWritePayload | { image: null; expected_updated_at: string },
-): CreatorUpdateWritePayload | { image: null; expected_updated_at: string } {
-  if ('image' in payload) return payload;
+  payload: CreatorUpdateWritePayload | CreatorUpdateMediaRemovalPayload,
+): CreatorUpdateWritePayload | CreatorUpdateMediaRemovalPayload {
+  if ('image' in payload || 'video' in payload) return payload;
   const next = { ...payload };
   delete next.publisher;
   delete next.publisher_user_id;
@@ -933,9 +954,25 @@ export function creatorUpdateListTitle(record: CreatorUpdateRecord): string {
   return record.title.trim();
 }
 
+/** List thumbnail: image, or the video poster. Lists never mount video. */
+function videoListImage(video: CreatorUpdateVideo | null): string | null {
+  return video?.thumbnailUrl ?? video?.posterUrl ?? null;
+}
+
+/** List rows show stills only: an image, or a video thumbnail or poster. */
 export function creatorUpdateListImage(record: CreatorUpdateRecord): string | null {
-  if (record.publiclyAvailable && record.approved?.imageUrl) return record.approved.imageUrl;
-  return record.imageUrl;
+  if (record.publiclyAvailable && record.approved) {
+    const approved = record.approved.imageUrl ?? videoListImage(record.approved.video);
+    if (approved) return approved;
+  }
+  return record.imageUrl ?? videoListImage(record.video);
+}
+
+export function creatorUpdateListHasVideo(record: CreatorUpdateRecord): boolean {
+  if (record.publiclyAvailable && record.approved && (record.approved.imageUrl || record.approved.video)) {
+    return record.approved.video != null && !record.approved.imageUrl;
+  }
+  return record.video != null && !record.imageUrl;
 }
 
 export function validateCreatorUpdateImageMeta(input: {

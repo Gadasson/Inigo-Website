@@ -6,6 +6,7 @@ import {
   type CreatorUpdateApprovedSnapshot,
   type CreatorUpdateRecord,
 } from '@/lib/studio/creatorUpdate';
+import { creatorUpdateVideosEqual } from '@/lib/studio/creatorUpdateVideo';
 
 export const CREATOR_UPDATE_REVIEW_FEEDBACK_MAX = 2000;
 
@@ -56,6 +57,7 @@ export type CreatorUpdateReviewChangedFields = {
   title: boolean;
   body: boolean;
   image: boolean;
+  video: boolean;
   url: boolean;
   expires: boolean;
   promotion: boolean;
@@ -311,7 +313,19 @@ export function creatorUpdateReviewPublicVersion(
 }
 
 export function creatorUpdateReviewChangedFields(
-  record: Pick<CreatorUpdateReviewRecord, 'publishedAt' | 'status' | 'approved' | 'title' | 'body' | 'imageUrl' | 'externalUrl' | 'expiresAt' | 'promotionEndsAt'>,
+  record: Pick<
+    CreatorUpdateReviewRecord,
+    | 'publishedAt'
+    | 'status'
+    | 'approved'
+    | 'title'
+    | 'body'
+    | 'imageUrl'
+    | 'video'
+    | 'externalUrl'
+    | 'expiresAt'
+    | 'promotionEndsAt'
+  >,
 ): CreatorUpdateReviewChangedFields | null {
   const approved = creatorUpdateReviewPublicVersion(record);
   if (!approved || !creatorUpdatePendingLiveEdit(record)) return null;
@@ -319,6 +333,7 @@ export function creatorUpdateReviewChangedFields(
     title: record.title.trim() !== approved.title.trim(),
     body: record.body.trim() !== approved.body.trim(),
     image: (record.imageUrl ?? '') !== (approved.imageUrl ?? ''),
+    video: !creatorUpdateVideosEqual(record.video ?? null, approved.video ?? null),
     url: (record.externalUrl ?? '') !== (approved.externalUrl ?? ''),
     expires: (record.expiresAt ?? '') !== (approved.expiresAt ?? ''),
     promotion: (record.promotionEndsAt ?? '') !== (approved.promotionEndsAt ?? ''),
@@ -338,6 +353,11 @@ export function creatorUpdateReviewListTitle(record: CreatorUpdateReviewRecord):
   return record.title.trim();
 }
 
+/** Queue thumbnail: image or video poster only. */
 export function creatorUpdateReviewListImage(record: CreatorUpdateReviewRecord): string | null {
-  return record.imageUrl;
+  return record.imageUrl ?? record.video?.thumbnailUrl ?? record.video?.posterUrl ?? null;
+}
+
+export function creatorUpdateReviewListHasVideo(record: CreatorUpdateReviewRecord): boolean {
+  return record.video != null && !record.imageUrl;
 }

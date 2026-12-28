@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudioAccess } from '@/contexts/StudioAccessContext';
 import {
   canCreateCreatorUpdatesOnBehalf,
   canPublishCreatorUpdatesAsInigo,
+  creatorUpdateVideoConfigFrom,
   hasCreatorUpdatesStudioAccess,
 } from '@/lib/api/studioBootstrap';
 import {
@@ -16,6 +17,7 @@ import {
   getCreatorUpdate,
   parseCreatorUpdateApiFailure,
   patchCreatorUpdate,
+  retryCreatorUpdateVideo,
   submitCreatorUpdate,
   uploadCreatorUpdateImage,
 } from '@/lib/api/studioCreatorUpdates';
@@ -40,10 +42,25 @@ import {
   type CreatorUpdateKind,
   type CreatorUpdateRecord,
 } from '@/lib/studio/creatorUpdate';
+import {
+  creatorUpdateVideoAccept,
+  creatorUpdateVideoFailureMessageKey,
+  formatCreatorUpdateVideoLimitDuration,
+  formatCreatorUpdateVideoLimitSize,
+  mergeCreatorUpdateMediaRefresh,
+} from '@/lib/studio/creatorUpdateVideo';
 import { creatorUpdateHref, studioHomeHref } from '@/lib/studio/studioAreas';
 import { useStudioUnsavedFlag } from '@/hooks/useStudioUnsavedFlag';
+import {
+  useCreatorUpdateVideoAuthoring,
+  type CreatorUpdateVideoErrorCode,
+} from '@/hooks/useCreatorUpdateVideoAuthoring';
+import { useCreatorUpdateVideoStatusRefresh } from '@/hooks/useCreatorUpdateVideoStatusRefresh';
+import CreatorUpdateMediaSection from './CreatorUpdateMediaSection';
 import CreatorUpdatePreview from './CreatorUpdatePreview';
+import { useCreatorUpdatePreviewRefresh } from '@/hooks/useCreatorUpdatePreviewRefresh';
 import CreatorUpdatePublisherSelector from './CreatorUpdatePublisherSelector';
+import CreatorUpdateVideoTrimDialog from './CreatorUpdateVideoTrimDialog';
 
 type Props = {
   mode: 'create' | 'edit';
@@ -71,6 +88,17 @@ function needsOnBehalfPublisher(
   return !record && onBehalfAllowed && publisher !== 'self' && publisher !== 'inigo';
 }
 
+const VIDEO_ERROR_KEYS = {
+  type: 'videoErrorType',
+  empty: 'videoErrorEmpty',
+  tooLarge: 'videoErrorTooLarge',
+  sourceTooLong: 'videoErrorSourceTooLong',
+  sourceTooShort: 'videoErrorSourceTooShort',
+  draftRequired: 'videoErrorDraftRequired',
+  videoUnavailable: 'videoErrorUnavailable',
+  uploadGone: 'videoErrorUploadGone',
+} as const satisfies Record<CreatorUpdateVideoErrorCode, string>;
+
 async function readImageSize(file: File): Promise<{ width: number; height: number } | null> {
   if (typeof createImageBitmap !== 'function') return null;
   try {
@@ -86,6 +114,7 @@ async function readImageSize(file: File): Promise<{ width: number; height: numbe
 export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   const router = useRouter();
   const t = useTranslations('updates');
+  const locale = useLocale();
   const { user, getIdToken } = useAuth();
   const { status, enabled, creatorUpdates, creatorIdentity } = useStudioAccess();
   const allowed =
@@ -93,6 +122,9 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   const officialAllowed = canPublishCreatorUpdatesAsInigo({ enabled, creatorUpdates });
   const onBehalfAllowed = canCreateCreatorUpdatesOnBehalf({ enabled, creatorUpdates });
   const personalAllowed = creatorUpdates.canCreate === true;
+  const [videoDeniedFor, setVideoDeniedFor] = useState<string | null>(null);
+  const baseVideoConfig = creatorUpdateVideoConfigFrom({ enabled, creatorUpdates });
+  const videoConfig = { ...baseVideoConfig, enabled: baseVideoConfig.enabled && videoDeniedFor !== user?.uid };
 
   const [record, setRecord] = useState<CreatorUpdateRecord | null>(null);
   const [values, setValues] = useState<CreatorUpdateFormValues>(() => ({
@@ -106,6 +138,8 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreview, setPendingPreview] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
+  const [removeVideo, setRemoveVideo] = useState(false);
+  const [retryingProcessing, setRetryingProcessing] = useState(false);
   const [loading, setLoading] = useState(mode === 'edit');
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -115,14 +149,67 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const lockRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
   const savedIdRef = useRef<number | null>(updateId ?? null);
+  const recordRef = useRef<CreatorUpdateRecord | null>(null);
+  recordRef.current = record;
 
-  const dirty =
-    !creatorUpdateFormsEqual(values, baseline) || pendingFile != null || removeImage;
-  useStudioUnsavedFlag('creator-update-editor', dirty);
   const kindLocked = creatorUpdateKindLocked(record);
   const editable = mode === 'create' || record?.permittedActions.edit === true;
   const imageSrc = pendingPreview || (!removeImage ? record?.imageUrl ?? null : null);
+  const serverVideo = record?.video ?? null;
+  const videoAllowed =
+    videoConfig.enabled &&
+    editable &&
+    (record ? record.permittedActions.upload_video === true : mode === 'create');
+  const imageAllowed = mode !== 'edit' || record?.permittedActions.upload_image !== false;
+
+  const applyMediaRecord = useCallback((next: CreatorUpdateRecord) => {
+    savedIdRef.current = next.id;
+    setRecord((current) =>
+      current && current.id === next.id ? mergeCreatorUpdateMediaRefresh(current, next) : next,
+    );
+  }, []);
+
+  const video = useCreatorUpdateVideoAuthoring({
+    config: videoConfig,
+    onPermissionDenied: () => setVideoDeniedFor(user?.uid ?? null),
+    record,
+    getIdToken,
+    ensureRecord: (options) => ensureRecordForVideo(options),
+    onRecord: applyMediaRecord,
+    onAttached: (next) => onVideoAttached(next),
+    hasExistingMedia: () =>
+      pendingFile != null ||
+      (record?.imageUrl != null && !removeImage) ||
+      (record?.video != null && !removeVideo),
+    onVideoConfirmed: () => {
+      setPendingFile(null);
+      setRemoveImage(false);
+      setRemoveVideo(false);
+    },
+  });
+  const previewRefresh = useCreatorUpdatePreviewRefresh({
+    record,
+    enabled: !removeVideo && !pendingFile && !video.active && (mode !== 'edit' || record?.id === updateId),
+    fetchDetail: async (id, signal) => getCreatorUpdate(await getIdToken(), id, signal),
+    setRecord,
+  });
+  const videoStatus = useCreatorUpdateVideoStatusRefresh({
+    updateId: record?.id ?? null,
+    videoStatus: removeVideo ? null : serverVideo?.status,
+    getIdToken,
+    onRecord: applyMediaRecord,
+  });
+
+  const dirty =
+    !creatorUpdateFormsEqual(values, baseline) ||
+    pendingFile != null ||
+    removeImage ||
+    removeVideo ||
+    video.active;
+  useStudioUnsavedFlag('creator-update-editor', dirty);
+
   const previewIdentity = creatorUpdateEditorPreviewIdentity({
     record,
     publisher: values.publisher,
@@ -155,6 +242,7 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
       setBaseline(next);
       setPendingFile(null);
       setRemoveImage(false);
+      setRemoveVideo(false);
       setSubmitted(detail.status === 'pending_review');
     } catch (err) {
       const failure = parseCreatorUpdateApiFailure(err);
@@ -253,10 +341,12 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
     setBaseline(next);
     if (!keepPendingFile) setPendingFile(null);
     setRemoveImage(false);
+    setRemoveVideo(false);
   };
 
   const onFile = async (file: File | null) => {
     if (!file) return;
+    video.clearError();
     const size = await readImageSize(file);
     const issue = validateCreatorUpdateImageMeta({
       mimeType: file.type,
@@ -268,14 +358,17 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
       setError(t('errorImageInvalid'));
       return;
     }
+    // A local video is not attached yet, so choosing an image simply drops it.
+    if (video.active) video.discard();
     setPendingFile(file);
     setRemoveImage(false);
+    setRemoveVideo(false);
     setError(null);
   };
 
   const persist = async (
     requireComplete: boolean,
-    options?: { navigateOnCreate?: boolean },
+    options?: { navigateOnCreate?: boolean; skipPendingImage?: boolean },
   ): Promise<CreatorUpdateRecord | null> => {
     const issues = validateCreatorUpdateForm(values, {
       requireComplete,
@@ -324,9 +417,17 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
         expected_updated_at: current.updatedAt,
       });
     }
-    if (pendingFile) {
+    if (current && removeVideo && current.video) {
+      current = await patchCreatorUpdate(token, current.id, {
+        video: null,
+        expected_updated_at: current.updatedAt,
+      });
+    }
+    const uploadImage = options?.skipPendingImage ? null : pendingFile;
+    if (uploadImage) {
       try {
-        current = await uploadCreatorUpdateImage(token, current.id, pendingFile);
+        // The server clears any working video when an image is attached.
+        current = await uploadCreatorUpdateImage(token, current.id, uploadImage);
       } catch (err) {
         applySavedRecord(current, true);
         if (accountId) creatorUpdateListCache.invalidateAccount(accountId);
@@ -339,6 +440,63 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
       router.replace(creatorUpdateHref(current.id));
     }
     return current;
+  };
+
+  /** A video needs a saved draft. New updates are created without leaving the editor. */
+  const ensureRecordForVideo = async (options: {
+    skipPendingImage: boolean;
+  }): Promise<CreatorUpdateRecord | null> => {
+    if (recordRef.current) return recordRef.current;
+    if (!allowed || !editable || lockRef.current) return null;
+    lockRef.current = true;
+    setSaving(true);
+    try {
+      const created = await persist(false, {
+        navigateOnCreate: false,
+        skipPendingImage: options.skipPendingImage,
+      });
+      if (created) {
+        recordRef.current = created;
+        // Keep this mounted editor (and its upload) while making the URL reopenable.
+        window.history.replaceState(null, '', creatorUpdateHref(created.id));
+      }
+      return created;
+    } finally {
+      lockRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  /** The server clears the working image when a video is attached. */
+  const onVideoAttached = (next: CreatorUpdateRecord) => {
+    applyMediaRecord(next);
+    setRemoveImage(false);
+    if (user?.uid) creatorUpdateListCache.invalidateAccount(user.uid);
+  };
+
+  const retryVideoProcessing = async () => {
+    const current = recordRef.current;
+    if (!current || retryingProcessing || current.permittedActions.retry_video !== true) return;
+    setRetryingProcessing(true);
+    setError(null);
+    try {
+      const token = await getIdToken();
+      applyMediaRecord(await retryCreatorUpdateVideo(token, current.id));
+    } catch (err) {
+      const failure = parseCreatorUpdateApiFailure(err);
+      setError(describeVideoFailure(failure.reasonCode) ?? (failure.detail || t('errorGeneric')));
+      if (failure.status === 403) setRecord(value => value && value.id === current.id ? { ...value, permittedActions: { ...value.permittedActions, retry_video: false } } : value);
+      if (failure.reasonCode === 'video_source_expired' || failure.reasonCode === 'video_retry_unavailable') {
+        // The server no longer offers a retry; show its current video state.
+        try {
+          applyMediaRecord(await getCreatorUpdate(await getIdToken(), current.id));
+        } catch {
+          // Keep the message; the next load refreshes the video.
+        }
+      }
+    } finally {
+      setRetryingProcessing(false);
+    }
   };
 
   const saveDraft = async () => {
@@ -354,6 +512,8 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
       if (failure.reasonCode === 'concurrency_conflict') {
         setError(t('errorConcurrency'));
         await load();
+      } else if (creatorUpdateVideoFailureMessageKey(failure.reasonCode)) {
+        setError(describeVideoFailure(failure.reasonCode));
       } else if (failure.field === 'promotion_ends_at') {
         setError(t('errorPromotionAfterExpiry'));
       } else if (mapped) {
@@ -370,6 +530,10 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
   const submit = async () => {
     if (!allowed || lockRef.current) return;
     if (record && record.permittedActions.submit !== true) return;
+    if (videoBlocksSubmit) {
+      setError(t('videoSubmitBlocked'));
+      return;
+    }
     lockRef.current = true;
     setSubmitting(true);
     setError(null);
@@ -388,6 +552,8 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
       if (failure.reasonCode === 'concurrency_conflict') {
         setError(t('errorConcurrency'));
         await load();
+      } else if (creatorUpdateVideoFailureMessageKey(failure.reasonCode)) {
+        setError(describeVideoFailure(failure.reasonCode));
       } else if (failure.field === 'promotion_ends_at') {
         setError(t('errorPromotionAfterExpiry'));
       } else if (failure.reasonCode === 'kind_immutable') {
@@ -414,6 +580,36 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
 
   const issueFor = (issue: CreatorUpdateFormIssue) => fieldIssues.includes(issue);
 
+  const imageReplacesVideo = pendingFile != null && serverVideo != null && !removeVideo;
+  const effectiveVideo = removeVideo || imageReplacesVideo ? null : serverVideo;
+  const localVideo = video.local;
+  const showMediaSection = videoConfig.enabled || serverVideo != null || video.recovered != null || video.local != null;
+  const mediaHelper = t('mediaHelper', {
+    duration: formatCreatorUpdateVideoLimitDuration(videoConfig.maxDurationSeconds, locale),
+    size: formatCreatorUpdateVideoLimitSize(videoConfig.maxUploadBytes),
+  });
+  const describeVideoFailure = (reason: string | null) => {
+    const key = creatorUpdateVideoFailureMessageKey(reason);
+    return key
+      ? t(key, {
+          size: formatCreatorUpdateVideoLimitSize(videoConfig.maxUploadBytes),
+          duration: formatCreatorUpdateVideoLimitDuration(videoConfig.maxSourceDurationSeconds, locale),
+        })
+      : null;
+  };
+  const videoErrorText = video.error
+    ? t(VIDEO_ERROR_KEYS[video.error], {
+        size: formatCreatorUpdateVideoLimitSize(videoConfig.maxUploadBytes),
+        duration: formatCreatorUpdateVideoLimitDuration(videoConfig.maxSourceDurationSeconds, locale),
+      })
+    : null;
+  /** Submission waits for an attached, processed video. */
+  const videoBlocksSubmit =
+    localVideo != null || video.recovered != null || (effectiveVideo != null && effectiveVideo.status !== 'ready');
+
+  const previewImageSrc = localVideo?.confirmed ? null : imageSrc;
+  const previewVideo = previewImageSrc ? null : effectiveVideo;
+  const previewPosterFallback = localVideo?.thumbnailUrl ?? video.processingThumbUrl;
   const preview = useMemo(
     () => (
       <CreatorUpdatePreview
@@ -422,11 +618,25 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
         kind={values.kind}
         title={values.title}
         body={values.body}
-        imageSrc={imageSrc}
+        imageSrc={previewImageSrc}
         externalUrl={values.externalUrl}
+        video={localVideo ? null : previewVideo}
+        videoPosterFallback={previewPosterFallback}
+        videoPending={localVideo != null && localVideo.confirmed}
       />
     ),
-    [imageSrc, publisherName, publisherPhotoUrl, values.body, values.externalUrl, values.kind, values.title],
+    [
+      previewImageSrc,
+      localVideo,
+      previewPosterFallback,
+      previewVideo,
+      publisherName,
+      publisherPhotoUrl,
+      values.body,
+      values.externalUrl,
+      values.kind,
+      values.title,
+    ],
   );
 
   if (!allowed) return null;
@@ -448,6 +658,10 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
         </Link>
       </div>
 
+      {previewRefresh.failure ? <div role="alert">
+        <p>{t(previewRefresh.failure === 'conflict' ? 'videoPreviewConflict' : 'videoPreviewRefreshFailed')}</p>
+        {previewRefresh.failure === 'failed' ? <button type="button" disabled={previewRefresh.busy} onClick={() => void previewRefresh.refresh()}>{t('videoRetry')}</button> : null}
+      </div> : null}
       {loading ? <p className="studio-session-list__status">{t('loading')}</p> : null}
 
       {!loading ? (
@@ -546,41 +760,98 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
               </span>
             </label>
 
-            <div className="studio-update-editor__media">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={creatorUpdateImageAccept()}
-                hidden
-                onChange={(event) => {
-                  void onFile(event.target.files?.[0] ?? null);
-                  event.target.value = '';
-                }}
-              />
-              <div className="studio-update-editor__image-actions">
-                <button
-                  type="button"
-                  className="studio-update-editor__chip"
-                  disabled={!editable || busy || record?.permittedActions.upload_image === false && mode === 'edit'}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  {imageSrc ? t('replaceImage') : t('addImage')}
-                </button>
-                {imageSrc ? (
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={creatorUpdateImageAccept()}
+              hidden
+              onChange={(event) => {
+                void onFile(event.target.files?.[0] ?? null);
+                event.target.value = '';
+              }}
+            />
+            {showMediaSection ? (
+              <>
+                <input
+                  ref={videoInputRef}
+                  type="file"
+                  accept={creatorUpdateVideoAccept()}
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    event.target.value = '';
+                    setError(null);
+                    void video.selectFile(file);
+                  }}
+                />
+                <CreatorUpdateMediaSection
+                  editable={editable}
+                  busy={busy}
+                  imageAllowed={imageAllowed}
+                  videoAllowed={videoAllowed}
+                  helperText={videoConfig.enabled ? mediaHelper : ''}
+                  imageSrc={imageSrc}
+                  imageReplacesVideo={imageReplacesVideo}
+                  serverVideo={serverVideo}
+                  removeVideoStaged={removeVideo}
+                  local={localVideo}
+                  processingThumbUrl={video.processingThumbUrl}
+                  recovered={video.recovered}
+                  recoveryBusy={video.recoveryBusy}
+                  recoveryFailed={video.recoveryFailed}
+                  statusExhausted={videoStatus.exhausted}
+                  statusChecking={videoStatus.checking}
+                  errorText={videoErrorText}
+                  onPickImage={() => fileInputRef.current?.click()}
+                  onPickVideo={() => videoInputRef.current?.click()}
+                  onRemoveImage={() => {
+                    setPendingFile(null);
+                    setRemoveImage(Boolean(record?.imageUrl));
+                  }}
+                  removeVideoAllowed={record?.permittedActions.remove_video === true}
+                  retryProcessingAllowed={
+                    serverVideo?.retryable === true && record?.permittedActions.retry_video === true
+                  }
+                  retryingProcessing={retryingProcessing}
+                  describeFailure={describeVideoFailure}
+                  onRetryProcessing={() => void retryVideoProcessing()}
+                  onRemoveVideo={() => setRemoveVideo(true)}
+                  onUndoRemoveVideo={() => setRemoveVideo(false)}
+                  onCancelLocal={video.discard}
+                  onRetryLocal={video.retry}
+                  onEditLocal={video.openDialog}
+                  onCheckStatus={videoStatus.checkNow}
+                  onRetryRecovered={() => void video.retryRecovered()}
+                  onDismissRecovered={video.dismissRecovered}
+                />
+              </>
+            ) : (
+              <div className="studio-update-editor__media">
+                <div className="studio-update-editor__image-actions">
                   <button
                     type="button"
                     className="studio-update-editor__chip"
-                    disabled={!editable || busy}
-                    onClick={() => {
-                      setPendingFile(null);
-                      setRemoveImage(Boolean(record?.imageUrl));
-                    }}
+                    disabled={!editable || busy || record?.permittedActions.upload_image === false && mode === 'edit'}
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    {t('removeImage')}
+                    {imageSrc ? t('replaceImage') : t('addImage')}
                   </button>
-                ) : null}
+                  {imageSrc ? (
+                    <button
+                      type="button"
+                      className="studio-update-editor__chip"
+                      disabled={!editable || busy}
+                      onClick={() => {
+                        setPendingFile(null);
+                        setRemoveImage(Boolean(record?.imageUrl));
+                      }}
+                    >
+                      {t('removeImage')}
+                    </button>
+                  ) : null}
+                </div>
               </div>
-            </div>
+            )}
 
             <label className="studio-form__field studio-update-editor__link-field">
               <span>{t('externalUrlLabel')}</span>
@@ -721,12 +992,18 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
               </p>
             ) : null}
 
+            {canSubmit && videoBlocksSubmit ? (
+              <p className="studio-form__field-lede studio-update-editor__submit-hint" role="status">
+                {t('videoSubmitBlocked')}
+              </p>
+            ) : null}
+
             <div className="studio-update-editor__actions">
               {canSubmit ? (
                 <button
                   type="button"
                   className="studio-form__submit"
-                  disabled={busy}
+                  disabled={busy || videoBlocksSubmit}
                   onClick={() => void submit()}
                 >
                   {submitting ? t('submitting') : t('submitAction')}
@@ -761,6 +1038,18 @@ export default function CreatorUpdateEditor({ mode, updateId }: Props) {
         </button>
         {previewOpen ? <div id="studio-update-preview-mobile">{preview}</div> : null}
       </div>
+
+      {video.dialogOpen && localVideo ? (
+        <CreatorUpdateVideoTrimDialog
+          objectUrl={localVideo.objectUrl}
+          meta={localVideo.meta}
+          maxDurationSeconds={videoConfig.maxDurationSeconds}
+          initialSelection={localVideo.selection}
+          initialCover={localVideo.cover}
+          onCancel={video.cancelDialog}
+          onConfirm={video.confirmDialog}
+        />
+      ) : null}
     </div>
   );
 }
