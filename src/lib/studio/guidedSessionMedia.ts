@@ -30,42 +30,44 @@ const MAX_FILE_BYTES: Record<GuidedSessionMediaRole, number> = {
   video: GUIDED_SESSION_VIDEO_MAX_BYTES,
 };
 
-const ALLOWED_AUDIO_EXTENSIONS = new Set(['mp3', 'm4a']);
+/** Mirrors core.guided_media_uploads.ALLOWED_TYPES. */
+export const GUIDED_MEDIA_MIME_TYPES: Record<GuidedSessionMediaRole, Record<string, readonly string[]>> = {
+  audio: {
+    mp3: ['audio/mpeg', 'audio/mp3'],
+    m4a: ['audio/mp4', 'audio/x-m4a', 'audio/m4a'],
+    wav: ['audio/wav', 'audio/x-wav'],
+    aac: ['audio/aac', 'audio/aacp'],
+  },
+  thumbnail: {
+    jpg: ['image/jpeg'], jpeg: ['image/jpeg'], png: ['image/png'], webp: ['image/webp'],
+  },
+  video: {
+    mp4: ['video/mp4', 'video/x-m4v'], mov: ['video/quicktime'],
+  },
+};
 
-const ALLOWED_AUDIO_MIME_TYPES = new Set([
-  'audio/mpeg',
-  'audio/mp3',
-  'audio/mp4',
-  'audio/x-m4a',
-  'audio/m4a',
-  'audio/aac',
-]);
+export type GuidedMediaMimeError = 'unsupported_extension' | 'mime_mismatch';
 
-const REJECTED_AUDIO_MIME_TYPES = new Set([
-  'audio/wav',
-  'audio/x-wav',
-  'audio/wave',
-  'audio/flac',
-  'audio/x-flac',
-  'audio/ogg',
-  'audio/aiff',
-  'audio/x-aiff',
-]);
-
-const ALLOWED_VIDEO_EXTENSIONS = new Set(['mp4', 'mov']);
-
-const ALLOWED_VIDEO_MIME_TYPES = new Set([
-  'video/mp4',
-  'video/quicktime',
-  'video/x-m4v',
-]);
+export function normalizeGuidedMediaContentType(
+  role: GuidedSessionMediaRole,
+  extension: string,
+  fileType: string,
+): { contentType: string; error: null } | { contentType: null; error: GuidedMediaMimeError } {
+  const allowed = GUIDED_MEDIA_MIME_TYPES[role][extension.toLowerCase().replace(/^\./, '')];
+  if (!allowed) return { contentType: null, error: 'unsupported_extension' };
+  const explicit = fileType.trim().toLowerCase();
+  if (!explicit || explicit === 'application/octet-stream') return { contentType: allowed[0]!, error: null };
+  return allowed.includes(explicit)
+    ? { contentType: explicit, error: null }
+    : { contentType: null, error: 'mime_mismatch' };
+}
 
 export const GUIDED_SESSION_MEDIA_SLOTS: GuidedSessionMediaSlotConfig[] = [
   {
     id: 'audio',
     role: 'audio',
     label: 'Audio',
-    accept: '.mp3,.m4a,audio/mpeg,audio/mp4,audio/x-m4a',
+    accept: '.mp3,.m4a,.wav,.aac,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/aac',
     emptyHint: 'Add the guided audio for this session.',
     formatGuidance: {
       formats: 'MP3 or M4A',
@@ -171,38 +173,6 @@ export function buildGuidedSessionStoragePath(
   return `guided-sessions/${folder}/${sessionSlug}.${ext}`;
 }
 
-function isAllowedAudioFile(file: File): boolean {
-  const ext = fileExtension(file.name);
-  if (!ALLOWED_AUDIO_EXTENSIONS.has(ext)) {
-    return false;
-  }
-
-  const mime = file.type.trim().toLowerCase();
-  if (!mime) {
-    return true;
-  }
-
-  if (REJECTED_AUDIO_MIME_TYPES.has(mime)) {
-    return false;
-  }
-
-  return ALLOWED_AUDIO_MIME_TYPES.has(mime);
-}
-
-function isAllowedVideoFile(file: File): boolean {
-  const ext = fileExtension(file.name);
-  if (!ALLOWED_VIDEO_EXTENSIONS.has(ext)) {
-    return false;
-  }
-
-  const mime = file.type.trim().toLowerCase();
-  if (!mime || mime === 'application/octet-stream') {
-    return true;
-  }
-
-  return ALLOWED_VIDEO_MIME_TYPES.has(mime) || mime.startsWith('video/');
-}
-
 export type MediaValidationError =
   | { code: 'empty' }
   | { code: 'tooLarge'; maxMb: number }
@@ -210,6 +180,7 @@ export type MediaValidationError =
   | { code: 'audioFormat' }
   | { code: 'imageFile' }
   | { code: 'videoFile' }
+  | { code: 'mimeMismatch' }
   | { code: 'exclusivePrimaryMedia' }
   | { code: 'removeOtherPrimaryFirst' };
 
@@ -230,18 +201,24 @@ export function validateGuidedSessionMediaFile(
   }
 
   if (role === 'audio') {
-    if (!isAllowedAudioFile(file)) {
+    const mime = normalizeGuidedMediaContentType(role, fileExtension(file.name), file.type);
+    if (mime.error === 'mime_mismatch') return { code: 'mimeMismatch' };
+    if (mime.error) {
       return { code: 'audioFormat' };
     }
     return null;
   }
 
-  if (role === 'thumbnail' && !file.type.startsWith('image/')) {
-    return { code: 'imageFile' };
+  if (role === 'thumbnail') {
+    const mime = normalizeGuidedMediaContentType(role, fileExtension(file.name), file.type);
+    if (mime.error === 'mime_mismatch') return { code: 'mimeMismatch' };
+    if (mime.error) return { code: 'imageFile' };
   }
 
-  if (role === 'video' && !isAllowedVideoFile(file)) {
-    return { code: 'videoFile' };
+  if (role === 'video') {
+    const mime = normalizeGuidedMediaContentType(role, fileExtension(file.name), file.type);
+    if (mime.error === 'mime_mismatch') return { code: 'mimeMismatch' };
+    if (mime.error) return { code: 'videoFile' };
   }
 
   return null;

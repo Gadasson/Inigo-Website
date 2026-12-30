@@ -11,6 +11,52 @@ import type { TimeSuitabilityValue } from '@/lib/studio/timeSuitability';
 
 const BASE = '/api/studio/guided-sessions';
 
+export type GuidedMediaUploadIntent = {
+  uploadId: string;
+  revisionGeneration: string | null;
+  storagePath: string;
+  uploadUrl: string;
+  contentType: string;
+  sizeBytes: number;
+  expiresAt: string;
+};
+
+export async function createGuidedMediaUploadIntent(
+  id: number,
+  payload: { media_role: 'audio' | 'video' | 'thumbnail'; extension: string; content_type: string; size_bytes: number; revision_generation?: string },
+  token: string | null,
+): Promise<GuidedMediaUploadIntent> {
+  return withToken(token, async (authToken) => {
+    const value = await studioFetch<Record<string, unknown>>(`${BASE}/${id}/media-upload-intents/`, {
+      method: 'POST', body: payload, token: authToken,
+    });
+    if (typeof value.upload_id !== 'string' || typeof value.upload_url !== 'string' ||
+        typeof value.storage_path !== 'string' || typeof value.content_type !== 'string' ||
+        typeof value.size_bytes !== 'number' || typeof value.expires_at !== 'string') {
+      throw new StudioApiError('Invalid guided media upload intent', 500, value);
+    }
+    return {
+      uploadId: value.upload_id,
+      revisionGeneration: typeof value.revision_generation === 'string' ? value.revision_generation : null,
+      storagePath: value.storage_path, uploadUrl: value.upload_url,
+      contentType: value.content_type, sizeBytes: value.size_bytes, expiresAt: value.expires_at,
+    };
+  });
+}
+
+export async function attachGuidedMediaUploadIntent(id: number, uploadId: string, token: string | null): Promise<StudioGuidedSession> {
+  return withToken(token, async (authToken) => {
+    const response = await studioFetch<unknown>(`${BASE}/${id}/media-upload-intents/${uploadId}/attach/`, { method: 'POST', body: {}, token: authToken });
+    const parsed = parseStudioGuidedSession(response);
+    if (!parsed) throw new StudioApiError('Invalid session payload.', 500, response);
+    return parsed;
+  });
+}
+
+export async function cancelGuidedMediaUploadIntent(id: number, uploadId: string, token: string | null): Promise<void> {
+  await withToken(token, (authToken) => studioFetch<unknown>(`${BASE}/${id}/media-upload-intents/${uploadId}/cancel/`, { method: 'POST', body: {}, token: authToken }));
+}
+
 export type CreateGuidedSessionDraftPayload = {
   session_id: string;
   title: string;
@@ -62,7 +108,7 @@ export type MediaReplacementStatus =
 export type StudioMediaReplacement = {
   id: number;
   generation: string;
-  media_type: 'audio' | 'video';
+  media_type: 'audio' | 'thumbnail' | 'video';
   status: MediaReplacementStatus;
   error: string;
   created_at: string | null;
@@ -432,7 +478,7 @@ export async function retryGuidedSessionVideoOptimization(
 
 export type StartMediaReplacementPayload = {
   extension?: string;
-  media_type?: 'audio' | 'video';
+  media_type?: 'audio' | 'thumbnail' | 'video';
 };
 
 export type AttachMediaReplacementPayload = {

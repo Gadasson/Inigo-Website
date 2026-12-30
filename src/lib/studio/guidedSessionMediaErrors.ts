@@ -18,12 +18,14 @@ export type MediaUploadErrorCode =
   | 'network'
   | 'noPermission'
   | 'exclusivePrimaryMedia'
+  | 'mediaFormat'
+  | 'mediaTypeMismatch'
   | 'generic';
 
 export class MediaUploadError extends Error {
   readonly kind: MediaUploadFailureKind;
   readonly causeError: unknown;
-  /** Present when Firebase upload succeeded but attach-media failed. */
+  /** Present when media upload succeeded but the server attach failed. */
   readonly pendingAttach?: PendingMediaAttach;
 
   constructor(
@@ -60,6 +62,8 @@ export function getMediaUploadErrorCode(error: unknown): MediaUploadErrorCode {
     if (error.kind === 'validation' && error.causeError === 'exclusivePrimaryMedia') {
       return 'exclusivePrimaryMedia';
     }
+    if (error.kind === 'validation' && error.causeError === 'mediaFormat') return 'mediaFormat';
+    if (error.kind === 'validation' && error.causeError === 'mediaTypeMismatch') return 'mediaTypeMismatch';
     if (error.kind === 'config') return 'config';
     if (error.kind === 'auth') return 'auth';
     if (error.kind === 'firebase') return 'firebase';
@@ -82,7 +86,7 @@ export function getMediaUploadErrorCode(error: unknown): MediaUploadErrorCode {
   return 'generic';
 }
 
-/** Returns pending attach payload when Firebase succeeded but attach-media failed. */
+/** Returns pending attach payload when upload succeeded but server attach failed. */
 export function getPendingMediaAttach(error: unknown): PendingMediaAttach | undefined {
   if (error instanceof MediaUploadError && error.pendingAttach) {
     return error.pendingAttach;

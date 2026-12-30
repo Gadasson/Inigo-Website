@@ -38,7 +38,7 @@ import {
   detachGuidedSessionMedia,
   retryGuidedSessionVideoOptimization,
 } from '@/lib/api/studioGuidedSessions';
-import { parseStudioApiError } from '@/lib/studio/parseStudioApiError';
+import { getStudioApiErrorCode, parseStudioApiError } from '@/lib/studio/parseStudioApiError';
 import type { StudioGuidedSession } from '@/lib/api/studioGuidedSessions';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
 import LoadingRemoteImage from '@/components/LoadingRemoteImage';
@@ -53,6 +53,7 @@ type Props = {
   preserveCurrentCover?: boolean;
   /** Live cover cannot be removed; detach stays draft-only on the server. */
   allowRemove?: boolean;
+  directUploadEnabled?: boolean;
   onSessionUpdated: OnGuidedSessionMediaUpdated;
   /** Stable callback preferred — slot id is provided by this component. */
   onActivityChange?: (slotId: string, activity: GuidedSessionMediaActivity) => void;
@@ -114,6 +115,7 @@ export default function GuidedSessionMediaSlot({
   disabled,
   preserveCurrentCover = false,
   allowRemove = true,
+  directUploadEnabled = false,
   onSessionUpdated,
   onActivityChange,
 }: Props) {
@@ -124,6 +126,7 @@ export default function GuidedSessionMediaSlot({
   const inputRef = useRef<HTMLInputElement>(null);
   const playbackRef = useRef<HTMLMediaElement | null>(null);
   const localObjectUrlRef = useRef<string | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const [phase, setPhase] = useState<SlotPhase>('idle');
   const [uploadPercent, setUploadPercent] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -358,6 +361,13 @@ export default function GuidedSessionMediaSlot({
       setPhase('idle');
       setUploadPercent(0);
     } catch (err) {
+      const code = getStudioApiErrorCode(err);
+      if (pendingAttach.uploadId && (code === 'upload_expired' || code === 'upload_missing')) {
+        clearPendingAttach();
+        setPhase('error');
+        setError(formatUploadError(err));
+        return;
+      }
       const nextPending = getPendingMediaAttach(err) ?? pendingAttach;
       persistPending(nextPending);
       setPhase('attach_pending');
@@ -415,6 +425,8 @@ export default function GuidedSessionMediaSlot({
 
     setLocalPreviewFromFile(file);
     setPhase('uploading');
+    const uploadController = new AbortController();
+    uploadAbortRef.current = uploadController;
     setUploadPercent(0);
     setError(null);
 
@@ -425,17 +437,28 @@ export default function GuidedSessionMediaSlot({
         role: slot.role,
         file,
         getIdToken,
+        directUploadEnabled,
+        signal: uploadController.signal,
         onProgress: ({ stage, percent }) => {
           setUploadPercent(stage === 'attach' ? 100 : percent);
         },
       });
 
       applyMediaUploadResult(result, onSessionUpdated);
+      uploadAbortRef.current = null;
       clearPendingAttach();
       revokeLocalObjectUrl();
       setPhase('idle');
       setUploadPercent(0);
     } catch (err) {
+      uploadAbortRef.current = null;
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        revokeLocalObjectUrl();
+        setPhase('idle');
+        setUploadPercent(0);
+        setError(null);
+        return;
+      }
       const nextPending = getPendingMediaAttach(err);
       if (nextPending) {
         persistPending(nextPending);
@@ -626,6 +649,11 @@ export default function GuidedSessionMediaSlot({
         >
           {buttonLabel}
         </button>
+        {phase === 'uploading' && directUploadEnabled ? (
+          <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" onClick={() => uploadAbortRef.current?.abort()}>
+            {t('cancel')}
+          </button>
+        ) : null}
       </div>
 
       <StudioConfirmDialog

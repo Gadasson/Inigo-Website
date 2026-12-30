@@ -26,6 +26,7 @@ type Props = {
   onMediaActivityChange?: (activity: GuidedSessionMediaActivity) => void;
   mediaBusy?: boolean;
   submitForApproval?: boolean;
+  directUploadEnabled?: boolean;
 };
 
 /**
@@ -49,6 +50,7 @@ export default function GuidedSessionWorkspaceTabs({
   onMediaActivityChange,
   mediaBusy = false,
   submitForApproval = false,
+  directUploadEnabled = false,
 }: Props) {
   const showMediaPane =
     activeSection === 'media' || activeSection === 'preview' || activeSection === 'share';
@@ -62,6 +64,7 @@ export default function GuidedSessionWorkspaceTabs({
             isEditable={isEditable}
             canReplaceLiveMedia={canReplaceLiveMedia}
             canReplaceLiveCover={canReplaceLiveCover}
+            directUploadEnabled={directUploadEnabled}
             onSessionUpdated={onSessionUpdated}
             onMediaActivityChange={onMediaActivityChange}
           />

@@ -14,7 +14,7 @@ function isPendingMediaAttach(value: unknown): value is PendingMediaAttach {
       record.mediaRole === 'thumbnail' ||
       record.mediaRole === 'video') &&
     typeof record.storageUrl === 'string' &&
-    record.storageUrl.trim().length > 0 &&
+    (record.storageUrl.trim().length > 0 || (typeof record.uploadId === 'string' && record.uploadId.length > 0)) &&
     typeof record.storagePath === 'string' &&
     record.storagePath.trim().length > 0 &&
     typeof record.fileMetadata === 'object' &&

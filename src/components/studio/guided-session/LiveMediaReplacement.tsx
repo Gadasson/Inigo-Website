@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { StudioApiError } from '@/lib/api/studioApiClient';
@@ -13,6 +14,7 @@ import {
 import { formatDurationClock } from '@/lib/studio/formatDuration';
 import {
   GUIDED_SESSION_MEDIA_SLOTS,
+  guidedSessionCoverPreviewUrl,
   guidedSessionCanonicalVideoUrl,
   guidedSessionMediaUrl,
   validateGuidedSessionMediaFile,
@@ -36,25 +38,35 @@ import PracticeStartOffsetField from '@/components/studio/guided-session/Practic
 
 type Props = {
   session: StudioGuidedSession;
+  directUploadEnabled?: boolean;
   onSessionUpdated: OnGuidedSessionMediaUpdated;
 };
 
-export default function LiveMediaReplacement({ session, onSessionUpdated }: Props) {
+export default function LiveMediaReplacement({ session, directUploadEnabled = false, onSessionUpdated }: Props) {
   const { getIdToken } = useAuth();
   const t = useTranslations('replacement');
   const tv = useTranslations('mediaValidation');
   const tm = useTranslations('media');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const playbackRef = useRef<HTMLMediaElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [percent, setPercent] = useState(0);
   const [busy, setBusy] = useState<'retry' | 'discard' | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [coverUploading, setCoverUploading] = useState(false);
+  const [coverPercent, setCoverPercent] = useState(0);
+  const [coverBusy, setCoverBusy] = useState<'retry' | 'discard' | null>(null);
+  const [coverConfirmDiscard, setCoverConfirmDiscard] = useState(false);
+  const [coverMessage, setCoverMessage] = useState<string | null>(null);
 
   const mediaType = livePrimaryMediaType(session);
   const replacement = session.media_replacement ?? null;
-  const activity = replacementActivity(replacement, mediaType);
+  const primaryReplacement = replacement?.media_type === mediaType ? replacement : null;
+  const coverReplacement = replacement?.media_type === 'thumbnail' ? replacement : null;
+  const activity = replacementActivity(primaryReplacement, mediaType);
   const currentUrl =
     mediaType === 'video'
       ? guidedSessionCanonicalVideoUrl(session)
@@ -64,7 +76,76 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
   const accept =
     GUIDED_SESSION_MEDIA_SLOTS.find((slot) => slot.role === mediaType)?.accept ?? '';
 
-  if (!mediaType) return null;
+  const onCoverFile = async (file: File | undefined) => {
+    if (!file || coverUploading || coverBusy || !directUploadEnabled) return;
+    if (coverInputRef.current) coverInputRef.current.value = '';
+    const validation = validateGuidedSessionMediaFile(file, 'thumbnail');
+    if (validation) {
+      setCoverMessage(validation.code === 'tooLarge' ? tv('tooLarge', { maxMb: validation.maxMb }) : tv(validation.code));
+      return;
+    }
+    if (replacement && replacement.media_type !== 'thumbnail') {
+      setCoverMessage(t('alreadyOpen'));
+      return;
+    }
+    if (!canContinueReservedUpload(coverReplacement) && !canStartNewReplacement(coverReplacement)) {
+      setCoverMessage(t('alreadyOpen'));
+      return;
+    }
+    setCoverUploading(true);
+    setCoverPercent(0);
+    setCoverMessage(null);
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    try {
+      const outcome = await uploadLiveMediaReplacement({
+        session,
+        file,
+        mediaType: 'thumbnail',
+        getIdToken,
+        directUploadEnabled,
+        signal: controller.signal,
+        onProgress: setCoverPercent,
+        onReserved: (reserved) => applySession({ ...session, media_replacement: reserved }),
+      });
+      applySession(outcome.session);
+      if (outcome.kind === 'conflict') setCoverMessage(conflictMessage(outcome.code, t));
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      const code = getStudioApiErrorCode(error);
+      setCoverMessage(replacementConflictAction(code) === 'validation' ? t('validation') : t('uploadFailed'));
+    } finally {
+      uploadAbortRef.current = null;
+      setCoverUploading(false);
+    }
+  };
+
+  const onCoverAction = async (action: 'retry' | 'discard') => {
+    if (!coverReplacement?.generation || coverBusy) return;
+    setCoverBusy(action);
+    setCoverMessage(null);
+    try {
+      const token = await getIdToken();
+      if (action === 'retry') {
+        const next = await retryGuidedSessionMediaReplacement(session.id, coverReplacement.generation, token);
+        applySession({ ...session, media_replacement: next });
+      } else {
+        await discardGuidedSessionMediaReplacement(session.id, coverReplacement.generation, token);
+        applySession(await getGuidedSession(session.id, token));
+        setCoverConfirmDiscard(false);
+      }
+    } catch (error) {
+      const code = getStudioApiErrorCode(error);
+      if (replacementConflictAction(code) === 'refetch') {
+        try { applySession(await getGuidedSession(session.id, await getIdToken())); } catch { /* retain current state */ }
+        setCoverMessage(conflictMessage(code, t));
+      } else setCoverMessage(t('generic'));
+    } finally {
+      setCoverBusy(null);
+    }
+  };
+
+  if (!mediaType && !directUploadEnabled) return null;
 
   const applySession = (next: StudioGuidedSession) => {
     onSessionUpdated(next);
@@ -76,7 +157,7 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
   };
 
   const onFile = async (file: File | undefined) => {
-    if (!file || uploading || busy) return;
+    if (!file || !mediaType || uploading || busy) return;
     if (fileInputRef.current) fileInputRef.current.value = '';
 
     const validation = validateGuidedSessionMediaFile(file, mediaType);
@@ -96,6 +177,8 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
     }
 
     setUploading(true);
+    const uploadController = new AbortController();
+    uploadAbortRef.current = uploadController;
     setPercent(0);
     setMessage(null);
     try {
@@ -104,6 +187,8 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
         file,
         mediaType,
         getIdToken,
+        directUploadEnabled,
+        signal: uploadController.signal,
         onProgress: setPercent,
         onReserved: (reserved) => {
           applySession({ ...session, media_replacement: reserved });
@@ -114,6 +199,11 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
         setMessage(conflictMessage(outcome.code, t));
       }
     } catch (error) {
+      uploadAbortRef.current = null;
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        setMessage(null);
+        return;
+      }
       if (error instanceof ReplacementFlowError) {
         setMessage(error.code === 'extension_mismatch' ? t('extensionMismatch') : t('generic'));
         return;
@@ -129,6 +219,7 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
       }
       setMessage(t('uploadFailed'));
     } finally {
+      uploadAbortRef.current = null;
       setUploading(false);
     }
   };
@@ -200,12 +291,42 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
     !uploading &&
     (canStartNewReplacement(replacement) || displayActivity === 'idle');
   const showContinue = !uploading && canContinueReservedUpload(replacement);
-  const showRetry = !uploading && canRetryFailedReplacement(replacement, mediaType);
-  const showDiscard = !uploading && canDiscardReplacement(replacement);
+  const showRetry = !uploading && canRetryFailedReplacement(primaryReplacement, mediaType);
+  const showDiscard = !uploading && canDiscardReplacement(primaryReplacement);
+  const coverActivity = replacementActivity(coverReplacement, 'thumbnail');
+  const coverPreview = guidedSessionCoverPreviewUrl(session);
 
   return (
     <div className="creator-workspace__replacement">
-      <article className="creator-workspace__replacement-current">
+      {directUploadEnabled ? (
+        <section className="creator-workspace__replacement-current" aria-label={t('currentCover')}>
+          <div className="creator-workspace__replacement-heading">
+            <h3>{t('currentCover')}</h3>
+            <span className="creator-workspace__replacement-live">{t('liveBadge')}</span>
+          </div>
+          {coverPreview ? <Image className="creator-workspace__media-cover" src={coverPreview} alt={t('currentCover')} width={640} height={360} unoptimized /> : null}
+          <div className="creator-workspace__replacement-proposal" role="status">
+            {coverUploading ? <p className="creator-workspace__media-status creator-workspace__media-status--uploading">{t('uploading', { percent: coverPercent })}</p> : null}
+            {coverActivity === 'awaiting_upload' && !coverUploading ? <p className="creator-workspace__media-status">{t('readyToUpload')}</p> : null}
+            {coverActivity === 'awaiting_review' ? <><p className="creator-workspace__replacement-title">{t('awaitingReviewCover')}</p><p className="creator-workspace__media-optimize-note">{t('awaitingReviewBody')}</p></> : null}
+            {coverActivity === 'rejected' ? <><p className="creator-workspace__replacement-title">{t('rejectedTitle')}</p>{coverReplacement?.rejection_reason ? <p className="creator-workspace__media-optimize-note">{t('rejectedReason', { reason: coverReplacement.rejection_reason })}</p> : null}<p className="creator-workspace__media-optimize-note">{t('rejectedBody')}</p></> : null}
+            {coverActivity === 'failed' ? <><p className="creator-workspace__replacement-title">{t('failedTitle')}</p>{creatorSafeReplacementError(coverReplacement?.error) ? <p className="creator-workspace__media-optimize-note">{creatorSafeReplacementError(coverReplacement?.error)}</p> : null}</> : null}
+            {coverActivity === 'cancelled' ? <p className="creator-workspace__media-optimize-note">{t('cancelledBody')}</p> : null}
+            {coverActivity === 'promoted' ? <p className="creator-workspace__media-status creator-workspace__media-status--attached">{t('promoted')}</p> : null}
+            {coverMessage ? <p className="studio-form__error" role="alert">{coverMessage}</p> : null}
+            <div className="creator-workspace__media-recovery">
+              {coverUploading ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" onClick={() => uploadAbortRef.current?.abort()}>{t('cancelUpload')}</button> : null}
+              {!coverUploading && canContinueReservedUpload(coverReplacement) ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--primary" onClick={() => coverInputRef.current?.click()}>{t('continueUpload')}</button> : null}
+              {!coverUploading && (!coverReplacement || canStartNewReplacement(coverReplacement)) && (!replacement || replacement.media_type === 'thumbnail') ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--primary" onClick={() => coverInputRef.current?.click()}>{t('replaceCover')}</button> : null}
+              {!coverUploading && canRetryFailedReplacement(coverReplacement, 'thumbnail') ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--primary" disabled={coverBusy != null} onClick={() => void onCoverAction('retry')}>{coverBusy === 'retry' ? t('retrying') : t('retry')}</button> : null}
+              {!coverUploading && canDiscardReplacement(coverReplacement) && !coverConfirmDiscard ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" disabled={coverBusy != null} onClick={() => setCoverConfirmDiscard(true)}>{t('discard')}</button> : null}
+            </div>
+            {coverConfirmDiscard ? <div className="creator-workspace__replacement-confirm"><p>{t('discardConfirm')}</p><p className="creator-workspace__media-optimize-note">{t('discardNote')}</p><div className="creator-workspace__media-recovery"><button type="button" className="creator-workspace__media-btn" disabled={coverBusy != null} onClick={() => void onCoverAction('discard')}>{coverBusy === 'discard' ? t('discarding') : t('discard')}</button><button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" disabled={coverBusy != null} onClick={() => setCoverConfirmDiscard(false)}>{t('keep')}</button></div></div> : null}
+            <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden onChange={(event) => void onCoverFile(event.target.files?.[0])} />
+          </div>
+        </section>
+      ) : null}
+      {mediaType ? <article className="creator-workspace__replacement-current">
         <div className="creator-workspace__replacement-heading">
           <h3>{mediaType === 'video' ? t('currentVideo') : t('currentAudio')}</h3>
           <span className="creator-workspace__replacement-live">{t('liveBadge')}</span>
@@ -238,14 +359,14 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
         {currentUrl ? (
           <PracticeStartOffsetField
             session={session}
-            mediaKind={mediaType}
+            mediaKind={mediaType as 'audio' | 'video'}
             mediaRef={playbackRef}
             onSessionUpdated={onSessionUpdated}
           />
         ) : null}
-      </article>
+      </article> : null}
 
-      <div className="creator-workspace__replacement-proposal" role="status">
+      {mediaType ? <div className="creator-workspace__replacement-proposal" role="status">
         {displayActivity === 'uploading' ? (
           <p className="creator-workspace__media-status creator-workspace__media-status--uploading">
             {t('uploading', { percent })}
@@ -315,6 +436,11 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
         ) : null}
 
         <div className="creator-workspace__media-recovery">
+          {uploading && directUploadEnabled ? (
+            <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" onClick={() => uploadAbortRef.current?.abort()}>
+              {t('cancelUpload')}
+            </button>
+          ) : null}
           {showContinue ? (
             <button
               type="button"
@@ -395,7 +521,7 @@ export default function LiveMediaReplacement({ session, onSessionUpdated }: Prop
             void onFile(event.target.files?.[0]);
           }}
         />
-      </div>
+      </div> : null}
     </div>
   );
 }

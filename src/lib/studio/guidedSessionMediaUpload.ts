@@ -1,8 +1,12 @@
 import {
+  attachGuidedMediaUploadIntent,
+  cancelGuidedMediaUploadIntent,
+  createGuidedMediaUploadIntent,
   attachGuidedSessionMedia,
   updateGuidedSessionDraft,
   type StudioGuidedSession,
 } from '@/lib/api/studioGuidedSessions';
+import { putResumableUpload } from '@/lib/studio/resumableUploadTransport';
 import { StudioApiError } from '@/lib/api/studioApiClient';
 import { detectMediaFileDuration } from '@/lib/studio/detectMediaDuration';
 import {
@@ -13,6 +17,7 @@ import {
   buildGuidedSessionFileMetadata,
   buildGuidedSessionStoragePath,
   fileExtension,
+  normalizeGuidedMediaContentType,
   validateGuidedSessionMediaAttach,
   type GuidedSessionMediaRole,
 } from '@/lib/studio/guidedSessionMedia';
@@ -22,7 +27,7 @@ import type {
   PendingMediaAttach,
 } from '@/lib/studio/guidedSessionMediaTypes';
 
-export type MediaUploadStage = 'firebase' | 'attach';
+export type MediaUploadStage = 'upload' | 'attach';
 
 export type MediaUploadProgress = {
   stage: MediaUploadStage;
@@ -49,6 +54,7 @@ type AttachUploadedMediaOptions = {
   fileMetadata: Record<string, unknown>;
   detectedDuration?: DetectedMediaDuration;
   getIdToken: () => Promise<string | null>;
+  uploadId?: string;
 };
 
 type UploadGuidedSessionMediaOptions = {
@@ -57,6 +63,8 @@ type UploadGuidedSessionMediaOptions = {
   file: File;
   getIdToken: () => Promise<string | null>;
   onProgress?: (progress: MediaUploadProgress) => void;
+  directUploadEnabled?: boolean;
+  signal?: AbortSignal;
 };
 
 type RetryAttachGuidedSessionMediaOptions = {
@@ -131,6 +139,7 @@ export async function attachUploadedGuidedSessionMedia(
     fileMetadata,
     detectedDuration,
     getIdToken,
+    uploadId,
   } = options;
 
   const token = await getIdToken();
@@ -138,7 +147,9 @@ export async function attachUploadedGuidedSessionMedia(
     throw new MediaUploadError('auth', '', null);
   }
 
-  const attached = await attachGuidedSessionMedia(
+  const attached = uploadId
+    ? await attachGuidedMediaUploadIntent(sessionId, uploadId, token)
+    : await attachGuidedSessionMedia(
     sessionId,
     {
       media_role: role,
@@ -166,7 +177,7 @@ export async function attachUploadedGuidedSessionMedia(
 }
 
 /**
- * Retry attach-media for a file already in Firebase Storage.
+ * Retry server attach for media already uploaded to storage.
  * Does not re-upload the file.
  */
 export async function retryAttachGuidedSessionMedia(
@@ -183,6 +194,7 @@ export async function retryAttachGuidedSessionMedia(
       fileMetadata: pendingAttach.fileMetadata,
       detectedDuration: pendingAttach.detectedDuration,
       getIdToken,
+      uploadId: pendingAttach.uploadId,
     });
   } catch (error) {
     throw toAttachError(error, pendingAttach);
@@ -216,13 +228,33 @@ export async function uploadGuidedSessionMedia(
   };
 
   let storageUrl: string;
+  let uploadId: string | undefined;
+  const normalizedMime = normalizeGuidedMediaContentType(role, ext, file.type);
+  if (normalizedMime.error || !normalizedMime.contentType) {
+    throw new MediaUploadError('validation', normalizedMime.error === 'mime_mismatch' ? 'mediaTypeMismatch' : 'mediaFormat', null);
+  }
 
   try {
-    const { uploadFileToFirebaseStorage } = await import('@/lib/firebase/storage');
-    storageUrl = await uploadFileToFirebaseStorage(storagePath, file, (percent) => {
-      onProgress?.({ stage: 'firebase', percent });
-    });
+    if (options.directUploadEnabled) {
+      const intent = await createGuidedMediaUploadIntent(session.id, {
+        media_role: role, extension: ext, content_type: normalizedMime.contentType, size_bytes: file.size,
+      }, await getIdToken());
+      uploadId = intent.uploadId;
+      pendingAttach.storagePath = intent.storagePath;
+      pendingAttach.uploadId = intent.uploadId;
+      await putResumableUpload({ uploadUrl: intent.uploadUrl, contentType: normalizedMime.contentType, file,
+        signal: options.signal ?? new AbortController().signal,
+        onProgress: (percent) => onProgress?.({ stage: 'upload', percent }) });
+      storageUrl = '';
+    } else {
+      const { uploadFileToFirebaseStorage } = await import('@/lib/firebase/storage');
+      storageUrl = await uploadFileToFirebaseStorage(storagePath, file, (percent) => onProgress?.({ stage: 'upload', percent }));
+    }
   } catch (error) {
+    if (uploadId) {
+      try { await cancelGuidedMediaUploadIntent(session.id, uploadId, await getIdToken()); } catch { /* best-effort server cleanup */ }
+    }
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw toFirebaseError(error);
   }
 
@@ -239,6 +271,7 @@ export async function uploadGuidedSessionMedia(
       fileMetadata,
       detectedDuration,
       getIdToken,
+      uploadId,
     });
   } catch (error) {
     throw toAttachError(error, pendingAttach);

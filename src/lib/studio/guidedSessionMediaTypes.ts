@@ -9,7 +9,7 @@ export type DetectedMediaDuration = {
 };
 
 /**
- * Firebase upload succeeded but attach-media has not completed yet.
+ * Media bytes uploaded but attach has not completed yet.
  * Stored in the media slot so the creator can retry attach without re-uploading.
  */
 export type PendingMediaAttach = {
@@ -20,6 +20,8 @@ export type PendingMediaAttach = {
   fileMetadata: Record<string, unknown>;
   detectedDuration?: DetectedMediaDuration;
   originalFileName?: string;
+  /** Server intent identifier; upload session URLs are deliberately never retained. */
+  uploadId?: string;
 };
 
 export type MediaSessionUpdateMeta = {

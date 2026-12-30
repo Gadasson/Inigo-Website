@@ -133,7 +133,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { user, getIdToken } = useAuth();
-  const { guidedSessionOnBehalf, capabilities: studioCapabilities, refresh } = useStudioAccess();
+  const { guidedSessionOnBehalf, capabilities: studioCapabilities, guidedMediaDirectUploadEnabled, refresh } = useStudioAccess();
   const locale = useLocale();
   const t = useTranslations('editor');
   const tReassign = useTranslations('reassign');
@@ -1001,6 +1001,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           isEditable={isEditable}
           canReplaceLiveMedia={capabilities.canReplaceLiveMedia}
           canReplaceLiveCover={capabilities.canReplaceLiveCover}
+          directUploadEnabled={guidedMediaDirectUploadEnabled}
           onSessionUpdated={onSessionUpdated}
           onSessionPublished={onSessionPublished}
           onSessionResubmitted={onSessionPublished}

@@ -84,10 +84,24 @@ function granted(
       availableActions: { daily_discovery: [], daily_quotes: [] },
     },
     guidedSessionOnBehalf: { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
+    guidedMediaDirectUploadEnabled: false,
   };
 }
 
 describe('new capability contract', () => {
+  it('enables guided direct uploads only from the explicit bootstrap feature gate', () => {
+    assert.equal(access({ enabled: true, capabilities: { guided_sessions: true } }).guidedMediaDirectUploadEnabled, false);
+    const enabledGate = parseStudioAccess({
+      studio_access: { enabled: true, capabilities: { guided_sessions: true } },
+      remote_config: { feature_gates: { guided_media_direct_upload_enabled: { enabled: true } } },
+    });
+    assert.equal(enabledGate.guidedMediaDirectUploadEnabled, true);
+    const disabledGate = parseStudioAccess({
+      studio_access: { enabled: true, capabilities: { guided_sessions: true } },
+      remote_config: { feature_gates: { guided_media_direct_upload_enabled: { enabled: false } } },
+    });
+    assert.equal(disabledGate.guidedMediaDirectUploadEnabled, false);
+  });
   it('grants guided sessions only from boolean true', () => {
     const parsed = access({
       enabled: true,

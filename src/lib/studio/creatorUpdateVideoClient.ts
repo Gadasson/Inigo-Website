@@ -7,6 +7,7 @@ import {
   type CreatorUpdateVideoSourceMeta,
   type CreatorUpdateVideoUploadIntent,
 } from '@/lib/studio/creatorUpdateVideo';
+import { deleteResumableSession, putResumableUpload, ResumableUploadError } from '@/lib/studio/resumableUploadTransport';
 
 /**
  * Browser-only helpers for Creator Update video authoring. Files are always
@@ -210,16 +211,9 @@ export async function cancelCreatorUpdateVideoResumableSession(
   uploadUrl: string,
 ): Promise<CreatorUpdateVideoSessionCancelResult> {
   try {
-    const response = await fetch(uploadUrl, {
-      method: 'DELETE',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      cache: 'no-store',
-    });
-    return classifyCreatorUpdateVideoSessionCancel(response.status);
-  } catch {
-    return 'unknown';
-  }
+    const status = await deleteResumableSession(uploadUrl);
+    return status == null ? 'unknown' : classifyCreatorUpdateVideoSessionCancel(status);
+  } catch { return 'unknown'; }
 }
 
 /**
@@ -263,41 +257,11 @@ export function transferCreatorUpdateVideo(input: {
   if (file.size !== intent.sizeBytes) {
     return Promise.reject(new CreatorUpdateVideoTransferError('File changed after upload started', 400));
   }
-  if (signal.aborted) {
-    return Promise.reject(new DOMException('Upload cancelled', 'AbortError'));
-  }
-  return new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const onAbort = () => xhr.abort();
-    const finish = () => signal.removeEventListener('abort', onAbort);
-    signal.addEventListener('abort', onAbort, { once: true });
-    xhr.open('PUT', intent.uploadUrl);
-    xhr.withCredentials = false;
-    xhr.setRequestHeader('Content-Type', intent.contentType);
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total > 0) {
-        onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
-      }
-    };
-    xhr.onload = () => {
-      finish();
-      if (xhr.status === 200 || xhr.status === 201) {
-        onProgress(100);
-        resolve();
-        return;
-      }
-      reject(new CreatorUpdateVideoTransferError(`Upload failed (${xhr.status})`, xhr.status));
-    };
-    xhr.onerror = () => {
-      finish();
-      reject(new CreatorUpdateVideoTransferError('Upload failed (network)', null));
-    };
-    xhr.onabort = () => {
-      finish();
-      reject(new DOMException('Upload cancelled', 'AbortError'));
-    };
-    xhr.send(file);
-  });
+  return putResumableUpload({ uploadUrl: intent.uploadUrl, contentType: intent.contentType, file, onProgress, signal })
+    .catch((error: unknown) => {
+      if (error instanceof ResumableUploadError) throw new CreatorUpdateVideoTransferError(error.message, error.status);
+      throw error;
+    });
 }
 
 export function saveCreatorUpdatePendingVideoAttach(pending: CreatorUpdatePendingVideoAttach): void {

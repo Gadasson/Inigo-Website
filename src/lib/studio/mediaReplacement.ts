@@ -10,6 +10,10 @@ export const CREATOR_CANCELLED_REPLACEMENT_REASON = 'Cancelled by creator.';
 
 export const MEDIA_REPLACEMENT_POLL_INTERVAL_MS = 7_000;
 
+export function showEditablePublishedCoverSlot(directUploadEnabled: boolean): boolean {
+  return !directUploadEnabled;
+}
+
 const POLL_STATUSES = new Set<MediaReplacementStatus>([
   'pending',
   'processing',
@@ -27,7 +31,7 @@ export type ReplacementActivity =
   | 'cancelled'
   | 'promoted';
 
-export type LivePrimaryMediaType = 'audio' | 'video';
+export type LivePrimaryMediaType = 'audio' | 'thumbnail' | 'video';
 
 export function shouldPollMediaReplacement(
   replacement: StudioMediaReplacement | null | undefined,
@@ -127,7 +131,7 @@ export function canRetryFailedReplacement(
   replacement: StudioMediaReplacement | null | undefined,
   mediaType: LivePrimaryMediaType | null,
 ): boolean {
-  return mediaType === 'video' && replacement?.status === 'failed' && Boolean(replacement.generation);
+  return (mediaType === 'video' || mediaType === 'thumbnail') && replacement?.status === 'failed' && Boolean(replacement.generation);
 }
 
 export function reservedPathExtension(storagePath: string): string {

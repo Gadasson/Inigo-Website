@@ -12,12 +12,14 @@ import type { OnGuidedSessionMediaUpdated } from '@/lib/studio/guidedSessionMedi
 import GuidedSessionMediaSlot from '@/components/studio/guided-session/GuidedSessionMediaSlot';
 import LiveMediaReplacement from '@/components/studio/guided-session/LiveMediaReplacement';
 import { useTranslations } from 'next-intl';
+import { showEditablePublishedCoverSlot } from '@/lib/studio/mediaReplacement';
 
 type Props = {
   session: StudioGuidedSession;
   isEditable: boolean;
   canReplaceLiveMedia?: boolean;
   canReplaceLiveCover?: boolean;
+  directUploadEnabled?: boolean;
   onSessionUpdated: OnGuidedSessionMediaUpdated;
   onMediaActivityChange?: (activity: GuidedSessionMediaActivity) => void;
 };
@@ -32,6 +34,7 @@ export default function GuidedSessionMediaSection({
   isEditable,
   canReplaceLiveMedia = false,
   canReplaceLiveCover = false,
+  directUploadEnabled = false,
   onSessionUpdated,
   onMediaActivityChange,
 }: Props) {
@@ -90,11 +93,11 @@ export default function GuidedSessionMediaSection({
       ) : null}
 
       {canReplaceLiveMedia ? (
-        <LiveMediaReplacement session={session} onSessionUpdated={onSessionUpdated} />
+        <LiveMediaReplacement session={session} directUploadEnabled={directUploadEnabled} onSessionUpdated={onSessionUpdated} />
       ) : null}
 
       <ul className="creator-workspace__media-list">
-        {GUIDED_SESSION_MEDIA_SLOTS.filter((slot) => !canReplaceLiveMedia || slot.id === 'cover').map(
+        {GUIDED_SESSION_MEDIA_SLOTS.filter((slot) => (!canReplaceLiveMedia || slot.id === 'cover') && !(canReplaceLiveCover && !showEditablePublishedCoverSlot(directUploadEnabled) && slot.id === 'cover')).map(
           (slot) => {
             const liveCover = canReplaceLiveCover && slot.id === 'cover';
             return (
@@ -105,6 +108,7 @@ export default function GuidedSessionMediaSection({
                 disabled={liveCover ? false : !isEditable}
                 preserveCurrentCover={liveCover}
                 allowRemove={!liveCover}
+                directUploadEnabled={directUploadEnabled}
                 onSessionUpdated={onSessionUpdated}
                 onActivityChange={reportSlotActivity}
               />

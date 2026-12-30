@@ -121,6 +121,7 @@ export type ParsedStudioAccess = {
   creatorUpdates: CreatorUpdatesStudioAccess;
   ai: StudioAiAccess;
   guidedSessionOnBehalf: GuidedSessionOnBehalfAccess;
+  guidedMediaDirectUploadEnabled: boolean;
 };
 
 export type StudioAccessInfo = {
@@ -297,6 +298,7 @@ export function parsedStudioAccessEqual(
     creatorUpdateVideoConfigsEqual(left.creatorUpdates.video, right.creatorUpdates.video) &&
     studioAiAccessFieldsEqual(left.ai, right.ai) &&
     left.guidedSessionOnBehalf.canCreate === right.guidedSessionOnBehalf.canCreate &&
+    left.guidedMediaDirectUploadEnabled === right.guidedMediaDirectUploadEnabled &&
     left.guidedSessionOnBehalf.canCreateSelf === right.guidedSessionOnBehalf.canCreateSelf &&
     left.guidedSessionOnBehalf.canReassignInstructor ===
       right.guidedSessionOnBehalf.canReassignInstructor &&
@@ -417,6 +419,7 @@ function denied(contract: StudioAccessContract, limits: StudioPublishingLimits =
     creatorUpdates: emptyCreatorUpdatesAccess(),
     ai: EMPTY_STUDIO_AI_ACCESS,
     guidedSessionOnBehalf: { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
+    guidedMediaDirectUploadEnabled: false,
   };
 }
 
@@ -486,6 +489,13 @@ export function parseStudioAccess(
     ? parseStudioAiAccess(access.ai)
     : EMPTY_STUDIO_AI_ACCESS;
   const guidedSessionOnBehalf = parseGuidedSessionOnBehalfAccess(access.guided_sessions);
+  const remoteConfig = bootstrap?.remote_config;
+  const gates = typeof remoteConfig === 'object' && remoteConfig !== null && 'feature_gates' in remoteConfig
+    ? (remoteConfig as { feature_gates?: unknown }).feature_gates : null;
+  const directUploadGate = typeof gates === 'object' && gates !== null && 'guided_media_direct_upload_enabled' in gates
+    ? (gates as Record<string, unknown>).guided_media_direct_upload_enabled : null;
+  const guidedMediaDirectUploadEnabled = typeof directUploadGate === 'object' && directUploadGate !== null &&
+    'enabled' in directUploadGate && (directUploadGate as { enabled?: unknown }).enabled === true;
 
   if (!Object.prototype.hasOwnProperty.call(access, 'capabilities')) {
     const legacyCreator = access.is_studio_creator === true;
@@ -510,6 +520,7 @@ export function parseStudioAccess(
       guidedSessionOnBehalf: enabled
         ? guidedSessionOnBehalf
         : { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
+      guidedMediaDirectUploadEnabled: enabled && guidedMediaDirectUploadEnabled,
     };
   }
 
@@ -529,6 +540,7 @@ export function parseStudioAccess(
     guidedSessionOnBehalf: enabled
       ? guidedSessionOnBehalf
       : { ...EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS },
+    guidedMediaDirectUploadEnabled: enabled && guidedMediaDirectUploadEnabled,
   };
 }
 

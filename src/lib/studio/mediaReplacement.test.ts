@@ -14,6 +14,7 @@ import {
 import { guidedSessionStatusLabel } from '@/lib/studio/guidedSessionStatus';
 import {
   canContinueReservedUpload,
+  canDiscardReplacement,
   canRetryFailedReplacement,
   creatorSafeReplacementError,
   fileMatchesReservedPath,
@@ -27,6 +28,7 @@ import {
   shouldPollMediaReplacement,
   shouldRefreshSessionAfterPromotion,
   showsVideoOptimizationCopy,
+  showEditablePublishedCoverSlot,
   ReplacementFlowError,
 } from '@/lib/studio/mediaReplacement';
 import en from '../../../messages/studio.en.json';
@@ -132,6 +134,24 @@ describe('live replacement presentation', () => {
       }),
       'audio',
     );
+  });
+
+  it('treats a thumbnail revision as an independent cover awaiting review', () => {
+    const cover = replacement({ media_type: 'thumbnail', status: 'ready_for_review', rejection_reason: 'Crop needs adjustment.' });
+    assert.equal(replacementActivity(cover, 'thumbnail'), 'awaiting_review');
+    assert.equal(canDiscardReplacement(cover), true);
+    assert.equal(canRetryFailedReplacement(replacement({ media_type: 'thumbnail', status: 'failed' }), 'thumbnail'), true);
+    assert.equal(canContinueReservedUpload(replacement({ media_type: 'thumbnail', status: 'awaiting_upload' })), true);
+    assert.equal(en.replacement.currentCover, 'Current cover');
+    assert.equal(en.replacement.replaceCover, 'Replace cover');
+    assert.equal(en.replacement.awaitingReviewCover, 'New cover awaiting review');
+    assert.equal(he.replacement.currentCover, 'התמונה הנוכחית');
+    assert.equal(he.replacement.replaceCover, 'החלפת תמונת כיסוי');
+  });
+
+  it('keeps one published cover entry with the direct gate, and legacy cover editing with the gate off', () => {
+    assert.equal(showEditablePublishedCoverSlot(true), false);
+    assert.equal(showEditablePublishedCoverSlot(false), true);
   });
 
   it('rejects a file that would switch media type', () => {

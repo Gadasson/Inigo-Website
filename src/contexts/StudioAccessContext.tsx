@@ -84,6 +84,7 @@ type StudioAccessContextValue = {
   creatorUpdates: CreatorUpdatesStudioAccess;
   ai: StudioAiAccess;
   guidedSessionOnBehalf: GuidedSessionOnBehalfAccess;
+  guidedMediaDirectUploadEnabled: boolean;
   gratitudeStepSupported: boolean;
   photoStepSupported: boolean;
   creatorIdentity: StudioCreatorIdentity;
@@ -240,6 +241,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
     enabled && session.access
       ? session.access.guidedSessionOnBehalf
       : EMPTY_GUIDED_SESSION_ON_BEHALF_ACCESS;
+  const guidedMediaDirectUploadEnabled = enabled && session.access?.guidedMediaDirectUploadEnabled === true;
   const gratitudeStepSupported = enabled && session.gratitudeStepSupported === true;
   const photoStepSupported = enabled && session.photoStepSupported === true;
   const creatorIdentity = enabled
@@ -259,6 +261,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       creatorUpdates,
       ai,
       guidedSessionOnBehalf,
+      guidedMediaDirectUploadEnabled,
       gratitudeStepSupported,
       photoStepSupported,
       creatorIdentity,
@@ -276,6 +279,7 @@ export function StudioAccessProvider({ children }: { children: ReactNode }) {
       creatorUpdates,
       ai,
       guidedSessionOnBehalf,
+      guidedMediaDirectUploadEnabled,
       gratitudeStepSupported,
       photoStepSupported,
       creatorIdentity,
