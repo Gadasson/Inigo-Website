@@ -45,6 +45,8 @@ export type GuidedSessionEditorForm = {
   accessTier: string;
   tagsText: string;
   timeSuitability: TimeSuitabilityValue[];
+  practiceStartAudioSeconds?: number | null;
+  practiceStartVideoSeconds?: number | null;
 };
 
 export function parseTagsText(text: string): string[] {
@@ -99,6 +101,8 @@ export function createDefaultGuidedSessionForm(
     timeSuitability: normalizeTimeSuitability(
       GUIDED_SESSION_CREATE_DEFAULTS.time_suitability,
     ),
+    practiceStartAudioSeconds: null,
+    practiceStartVideoSeconds: null,
   };
 }
 
@@ -127,6 +131,8 @@ export function sessionToEditorForm(session: StudioGuidedSession): GuidedSession
     accessTier: session.access_tier ?? GUIDED_SESSION_CREATE_DEFAULTS.access_tier,
     tagsText: tagsToText(session.tags),
     timeSuitability: normalizeTimeSuitability(session.time_suitability),
+    practiceStartAudioSeconds: session.practice_start_audio_seconds ?? null,
+    practiceStartVideoSeconds: session.practice_start_video_seconds ?? null,
   };
 }
 

@@ -80,6 +80,12 @@ export function buildLiveGuidedSessionPatch(
   if (!timeSuitabilityEqual(nextSuitability, baseline.timeSuitability)) {
     patch.time_suitability = nextSuitability;
   }
+  if (form.practiceStartAudioSeconds !== baseline.practiceStartAudioSeconds) {
+    patch.practice_start_audio_seconds = form.practiceStartAudioSeconds;
+  }
+  if (form.practiceStartVideoSeconds !== baseline.practiceStartVideoSeconds) {
+    patch.practice_start_video_seconds = form.practiceStartVideoSeconds;
+  }
 
   if (form.usesLibraryTopics) {
     if (!libraryTopicsEqual(form.libraryTopics, baseline.libraryTopics)) {

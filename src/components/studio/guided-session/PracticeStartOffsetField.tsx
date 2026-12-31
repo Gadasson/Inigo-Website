@@ -31,6 +31,8 @@ type Props = {
   mediaRef: RefObject<HTMLMediaElement | null>;
   disabled?: boolean;
   onSessionUpdated: OnGuidedSessionMediaUpdated;
+  deferPersistence?: boolean;
+  onDeferredChange?: (seconds: number | null) => void;
 };
 
 export default function PracticeStartOffsetField({
@@ -39,6 +41,8 @@ export default function PracticeStartOffsetField({
   mediaRef,
   disabled = false,
   onSessionUpdated,
+  deferPersistence = false,
+  onDeferredChange,
 }: Props) {
   const { getIdToken } = useAuth();
   const t = useTranslations('media');
@@ -62,6 +66,7 @@ export default function PracticeStartOffsetField({
   const durationSeconds = parseSessionDurationSeconds(session.duration);
 
   const persist = async (nextSeconds: number | null) => {
+    if (deferPersistence) { onDeferredChange?.(nextSeconds); setError(null); return; }
     if (disabled || saving) return;
     if ((session[serverField] ?? null) === nextSeconds) {
       const parts = practiceStartSecondsToMmSsParts(nextSeconds);
@@ -199,8 +204,8 @@ export default function PracticeStartOffsetField({
         <div className="creator-workspace__practice-start-actions">
           <button
             type="button"
-            className="creator-workspace__media-btn creator-workspace__media-btn--ghost"
-            disabled={saving}
+            className="creator-workspace__media-btn"
+            disabled={saving || disabled}
             onClick={onSetFromPlayer}
           >
             {t('practiceStartFromPlayer')}

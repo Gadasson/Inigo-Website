@@ -57,6 +57,8 @@ import {
   liveAutosaveDecision,
   livePatchPayloadKey,
 } from '@/lib/studio/liveGuidedSessionPatch';
+import { liveEditReviewEntries } from '@/lib/studio/liveEditReview';
+import { submitPublishedEdits } from '@/lib/studio/publishedEditSubmission';
 import {
   applyPracticeSelectionToForm,
   applyPrimaryCategorySelectionToForm,
@@ -68,6 +70,7 @@ import CreatorWorkspace from '@/components/studio/workspace/CreatorWorkspace';
 import WorkspaceOverview from '@/components/studio/workspace/WorkspaceOverview';
 import GuidedSessionOwnershipIndicator from '@/components/studio/guided-session/GuidedSessionOwnershipIndicator';
 import GuidedSessionInstructorSection from '@/components/studio/guided-session/GuidedSessionInstructorSection';
+import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
 import GuidedSessionInstructorReassignDialog from '@/components/studio/guided-session/GuidedSessionInstructorReassignDialog';
 import {
   canCreateGuidedSessionForSelf,
@@ -118,8 +121,6 @@ const STATUS_PHASE_KEYS = {
   archived: 'archived',
 } as const;
 
-const LAZY_WORKSPACE_SECTIONS = new Set(['media', 'preview', 'share']);
-
 type Props = {
   sessionId: number;
 };
@@ -140,6 +141,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   const ts = useTranslations('status');
   const tSessions = useTranslations('sessions');
   const tf = useTranslations('fields');
+  const tMedia = useTranslations('media');
   const tReview = useTranslations('contentReview');
   const { taxonomy, loading: taxonomyLoading, error: taxonomyError } =
     useGuidedSessionTaxonomy();
@@ -170,8 +172,31 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   const [reassignError, setReassignError] = useState<string | null>(null);
   const [reassignSuccess, setReassignSuccess] = useState<string | null>(null);
   const [authorizationLost, setAuthorizationLost] = useState(false);
+  const [liveEditMode, setLiveEditMode] = useState(false);
+  const [cancelSelectionVersion, setCancelSelectionVersion] = useState(0);
+  const [pendingMediaSelections, setPendingMediaSelections] = useState<Set<string>>(() => new Set());
+  const [deferredSubmitters, setDeferredSubmitters] = useState<Map<string, () => Promise<boolean>>>(() => new Map());
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [cancelReviewOpen, setCancelReviewOpen] = useState(false);
+  const submitInFlightRef = useRef(false);
+  const liveHasChanges = Boolean(form && baseline && JSON.stringify(form) !== JSON.stringify(baseline));
 
   sessionRef.current = session;
+
+  const updatePendingMediaSelection = useCallback((slotId: string, pending: boolean) => {
+    setPendingMediaSelections((current) => {
+      const next = new Set(current);
+      if (pending) next.add(slotId); else next.delete(slotId);
+      return next;
+    });
+  }, []);
+  const registerDeferredSubmitter = useCallback((slotId: string, submit: (() => Promise<boolean>) | null) => {
+    setDeferredSubmitters((current) => {
+      const next = new Map(current);
+      if (submit) next.set(slotId, submit); else next.delete(slotId);
+      return next;
+    });
+  }, []);
 
   const activeSection = parseCreatorWorkspaceSection(searchParams.get('section'));
 
@@ -434,13 +459,23 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   );
 
   useEffect(() => {
+    if ((liveEditMode && liveHasChanges) || pendingMediaSelections.size > 0) {
+      const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+      window.addEventListener('beforeunload', protect);
+      return () => {
+        window.removeEventListener('beforeunload', protect);
+      };
+    }
+  }, [liveEditMode, liveHasChanges, pendingMediaSelections]);
+
+  useEffect(() => {
     if (!isReady || saveMode === 'none' || !form || !baseline) return;
+    // Published metadata is saved only by the explicit confirmation action below.
+    if (saveMode === 'live') return;
 
     const patch =
-      saveMode === 'draft'
-        ? buildGuidedSessionPatch(form, baseline)
-        : buildLiveGuidedSessionPatch(form, baseline);
-    if (liveAutosaveDecision(patch, saveMode === 'live' ? blockedLivePatchRef.current : null) !== 'save') {
+      buildGuidedSessionPatch(form, baseline);
+    if (liveAutosaveDecision(patch, blockedLivePatchRef.current) !== 'save') {
       return;
     }
 
@@ -449,14 +484,9 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
       if (!currentBaseline) return;
 
       const pendingPatch =
-        saveMode === 'draft'
-          ? buildGuidedSessionPatch(form, currentBaseline)
-          : buildLiveGuidedSessionPatch(form, currentBaseline);
+        buildGuidedSessionPatch(form, currentBaseline);
       if (
-        liveAutosaveDecision(
-          pendingPatch,
-          saveMode === 'live' ? blockedLivePatchRef.current : null,
-        ) !== 'save'
+        liveAutosaveDecision(pendingPatch, blockedLivePatchRef.current) !== 'save'
       ) {
         return;
       }
@@ -542,6 +572,49 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     return () => window.clearTimeout(timer);
   }, [form, baseline, isReady, saveMode, sessionId, getIdToken, t, taxonomy, session, refresh]);
 
+  const savePublishedChanges = useCallback(async () => {
+    if (!form || !baseline || !session || saveInFlightRef.current || submitInFlightRef.current) return;
+    const patch = buildLiveGuidedSessionPatch(form, baseline);
+    if (form.description.trim() !== baseline.description.trim()) {
+      (patch as typeof patch & { description?: string }).description = form.description.trim();
+    }
+    if (!Object.keys(patch).length && pendingMediaSelections.size === 0) { setLiveEditMode(false); return; }
+    setReviewOpen(true);
+  }, [baseline, form, pendingMediaSelections.size, session]);
+
+  const confirmPublishedChanges = useCallback(async () => {
+    if (!form || !baseline || !session || submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
+    const patch = buildLiveGuidedSessionPatch(form, baseline);
+    if (form.description.trim() !== baseline.description.trim()) (patch as typeof patch & { description?: string }).description = form.description.trim();
+    saveInFlightRef.current = true;
+    setSaveState('saving'); setSaveError(null);
+    try {
+      const result = await submitPublishedEdits({
+        metadataPending: Object.keys(patch).length > 0,
+        submitMetadata: async () => {
+        const token = await getIdToken();
+        const returnedToken = creatorReturnedPatchToken(session);
+        const updated = await updateGuidedSessionDraft(sessionId, returnedToken ? { ...patch, expected_updated_at: returnedToken } : patch, token);
+        const next = applyAuthoringTaxonomyToForm(sessionToEditorForm(updated), updated, taxonomy);
+        sessionRef.current = updated; setSession(updated); setStatus(updated.status);
+        baselineRef.current = next; setBaseline(next); setForm((current) => current ? { ...next, ...current } : next);
+        },
+        media: [...pendingMediaSelections].map((slotId) => ({
+          id: slotId,
+          submit: deferredSubmitters.get(slotId) ?? (async () => false),
+        })),
+      });
+      for (const slotId of result.mediaSucceeded) updatePendingMediaSelection(slotId, false);
+      const mediaFailed = result.mediaFailed.length > 0;
+      setLiveEditMode(mediaFailed);
+      setSaveState(mediaFailed ? 'error' : 'saved');
+      if (!mediaFailed) setReviewOpen(false);
+    } catch (error) {
+      setSaveError(parseStudioApiError(error)); setSaveState('error');
+    } finally { saveInFlightRef.current = false; submitInFlightRef.current = false; }
+  }, [baseline, deferredSubmitters, form, getIdToken, pendingMediaSelections, session, sessionId, taxonomy, updatePendingMediaSelection]);
+
   const sessionPhase = studioSessionPhase(
     session
       ? {
@@ -610,6 +683,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   }, []);
 
   const flushPendingAutosave = useCallback(async (): Promise<StudioGuidedSession | null> => {
+    if (saveMode === 'live') return sessionRef.current;
     if (!form || !baselineRef.current || saveMode === 'none') {
       return saveState === 'error' ? null : sessionRef.current;
     }
@@ -618,16 +692,8 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     if (saveState === 'error') return null;
     const currentBaseline = baselineRef.current;
     if (!currentBaseline) return null;
-    const pendingPatch =
-      saveMode === 'draft'
-        ? buildGuidedSessionPatch(form, currentBaseline)
-        : buildLiveGuidedSessionPatch(form, currentBaseline);
-    if (
-      liveAutosaveDecision(
-        pendingPatch,
-        saveMode === 'live' ? blockedLivePatchRef.current : null,
-      ) !== 'save'
-    ) {
+    const pendingPatch = buildGuidedSessionPatch(form, currentBaseline);
+    if (liveAutosaveDecision(pendingPatch, blockedLivePatchRef.current) !== 'save') {
       return sessionRef.current;
     }
 
@@ -778,6 +844,13 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
     return buildGuidedSessionWorkspaceReadiness(session, form, { mediaActivity });
   }, [session, form, mediaActivity]);
 
+  const pendingReviewEntries = useMemo(() => {
+    if (!liveEditMode || !form || !baseline) return [];
+    const patch = buildLiveGuidedSessionPatch(form, baseline);
+    if (form.description.trim() !== baseline.description.trim()) (patch as typeof patch & { description?: string }).description = form.description.trim();
+    return liveEditReviewEntries(patch, baseline);
+  }, [baseline, form, liveEditMode]);
+
   if (loading) {
     return (
       <p className="studio-form-page__status" role="status">
@@ -824,6 +897,17 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
       onDismissWelcome={dismissWelcome}
       identity={
         <>
+          {canEditLiveMetadata ? (
+            <div className="creator-workspace__live-edit-actions" aria-label={t('publishedEditActions')}>
+              {!liveEditMode ? (
+                <button type="button" className="studio-form__submit" onClick={() => setLiveEditMode(true)}>{t('editPractice')}</button>
+              ) : <>
+                <p className="creator-workspace__section-note">{t('liveDetailsNote')}{liveHasChanges && form.description !== baseline?.description ? ` ${t('descriptionSafetyNotice')}` : ''}</p>
+                <button type="button" className="studio-form__submit" disabled={(!liveHasChanges && pendingMediaSelections.size === 0) || saveState === 'saving'} onClick={() => void savePublishedChanges()}>{t('reviewChanges')}</button>
+                <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" disabled={saveState === 'saving' || mediaActivity.uploading} onClick={() => { if (liveHasChanges || pendingMediaSelections.size) setCancelReviewOpen(true); else setLiveEditMode(false); }}>{t('cancelChanges')}</button>
+              </>}
+            </div>
+          ) : null}
           {showInstructorReassignmentSection ? (
             <GuidedSessionInstructorSection
               name={instructorDisplay.name || form.instructor}
@@ -948,13 +1032,10 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
             {t('contentAria')}
           </h2>
           {canEditDraft || canEditLiveMetadata ? (
-            <p className="creator-workspace__section-lede">{t('contentAutosaved')}</p>
+            <p className="creator-workspace__section-lede">{canEditDraft ? t('contentAutosaved') : liveEditMode ? t('liveManualSave') : t('contentReadonly')}</p>
           ) : (
             <p className="creator-workspace__section-lede">{t('contentReadonly')}</p>
           )}
-          {canEditLiveMetadata ? (
-            <p className="creator-workspace__section-note">{t('liveDetailsNote')}</p>
-          ) : null}
           {saveError ? (
             <p className="studio-form__error" role="alert">
               {saveError}
@@ -967,11 +1048,13 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
             taxonomy={taxonomy}
             taxonomyLoading={taxonomyLoading}
             taxonomyError={taxonomyError}
-            disabled={!canEditDraft && !canEditLiveMetadata}
-            instructorLocked={instructorCreditIsLocked(session)}
+            disabled={!canEditDraft && (!canEditLiveMetadata || !liveEditMode)}
+            instructorLocked={canEditLiveMetadata || instructorCreditIsLocked(session)}
             isFieldDisabled={(field) =>
-              (field === 'instructor' && instructorCreditIsLocked(session)) ||
-              isGuidedSessionFieldDisabled(field, capabilities)
+              field === 'description' && canEditLiveMetadata && liveEditMode
+                ? false
+                : (field === 'instructor' && instructorCreditIsLocked(session)) ||
+                  isGuidedSessionFieldDisabled(field, capabilities)
             }
             timeSuitabilityError={timeSuitabilityError}
             categoryChangeNotice={
@@ -990,7 +1073,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
         </section>
       ) : null}
 
-      {LAZY_WORKSPACE_SECTIONS.has(activeSection) && workspaceReadiness ? (
+      {workspaceReadiness ? (
         <GuidedSessionWorkspaceTabs
           activeSection={activeSection}
           session={session}
@@ -1002,6 +1085,13 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           canReplaceLiveMedia={capabilities.canReplaceLiveMedia}
           canReplaceLiveCover={capabilities.canReplaceLiveCover}
           directUploadEnabled={guidedMediaDirectUploadEnabled}
+          onPendingSelectionChange={updatePendingMediaSelection}
+          onSlotDeferredSelectionChange={updatePendingMediaSelection}
+          onSubmitDeferredSelection={registerDeferredSubmitter}
+          onRequestReview={() => setReviewOpen(true)}
+          allowOffsetEdit={canEditLiveMetadata && liveEditMode}
+          cancelSelectionVersion={cancelSelectionVersion}
+          onOffsetChange={(mediaKind, seconds) => setForm((prev) => prev ? { ...prev, [mediaKind === 'audio' ? 'practiceStartAudioSeconds' : 'practiceStartVideoSeconds']: seconds } : prev)}
           onSessionUpdated={onSessionUpdated}
           onSessionPublished={onSessionPublished}
           onSessionResubmitted={onSessionPublished}
@@ -1018,6 +1108,33 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           }
         />
       ) : null}
+      <StudioConfirmDialog
+        open={reviewOpen}
+        title={t('publishedReviewTitle')}
+        message=""
+        cancelLabel={t('backToEditing')}
+        confirmLabel={guidedMediaDirectUploadEnabled && pendingMediaSelections.size ? pendingReviewEntries.length ? t('saveAndSubmitForApproval') : t('submitForApproval') : t('saveMetadataNow')}
+        confirmBusy={saveState === 'saving'}
+        confirmBusyLabel={t('saving')}
+        dialogClassName="studio-confirm-dialog--review"
+        onCancel={() => setReviewOpen(false)}
+        onConfirm={() => void confirmPublishedChanges()}
+      >
+        <div className="studio-confirm-dialog__text creator-workspace__review-content">
+          {pendingReviewEntries.length ? <section><h4>{t('reviewImmediateGroup')}</h4><ul>{pendingReviewEntries.map((entry, index) => <li key={`${entry.field}-${index}`}><strong>{entry.field === 'practiceStartAudioLabel' || entry.field === 'practiceStartVideoLabel' ? tMedia(entry.field as never) : tf(entry.field as never)}</strong>{entry.field === 'description' ? <details><summary>{t('showComparison')}</summary><p>{entry.previous} → {entry.next}</p></details> : <p>{entry.previous} → {entry.next}</p>}</li>)}</ul></section> : null}
+          {pendingMediaSelections.size ? <section><h4>{t(guidedMediaDirectUploadEnabled ? 'reviewApprovalMediaGroup' : 'reviewImmediateMediaGroup')}</h4><p>{t('reviewSelectedMedia', { count: pendingMediaSelections.size })}</p></section> : null}
+          {pendingReviewEntries.some((entry) => entry.field === 'description') ? <section><h4>{t('reviewSafetyGroup')}</h4><p>{t('descriptionSafetyNotice')}</p></section> : null}
+        </div>
+      </StudioConfirmDialog>
+      <StudioConfirmDialog
+        open={cancelReviewOpen}
+        title={t('cancelPublishedEditTitle')}
+        message={t('discardChangesConfirm')}
+        cancelLabel={t('backToEditing')}
+        confirmLabel={t('cancelChanges')}
+        onCancel={() => setCancelReviewOpen(false)}
+        onConfirm={() => { if (baseline) setForm(baseline); setCancelSelectionVersion((value) => value + 1); setPendingMediaSelections(new Set()); setDeferredSubmitters(new Map()); setLiveEditMode(false); setSaveError(null); setCancelReviewOpen(false); }}
+      />
     </CreatorWorkspace>
   );
 }

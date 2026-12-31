@@ -22,6 +22,13 @@ type Props = {
   directUploadEnabled?: boolean;
   onSessionUpdated: OnGuidedSessionMediaUpdated;
   onMediaActivityChange?: (activity: GuidedSessionMediaActivity) => void;
+  allowOffsetEdit?: boolean;
+  onOffsetChange?: (mediaKind: 'audio' | 'video', seconds: number | null) => void;
+  onPendingSelectionChange?: (slotId: string, pending: boolean) => void;
+  onSlotDeferredSelectionChange?: (slotId: string, pending: boolean) => void;
+  onSubmitDeferredSelection?: (slotId: string, submit: (() => Promise<boolean>) | null) => void;
+  onRequestReview?: () => void;
+  cancelSelectionVersion?: number;
 };
 
 const IDLE_ACTIVITY: GuidedSessionMediaActivity = {
@@ -37,6 +44,13 @@ export default function GuidedSessionMediaSection({
   directUploadEnabled = false,
   onSessionUpdated,
   onMediaActivityChange,
+  allowOffsetEdit = false,
+  onOffsetChange,
+  onPendingSelectionChange,
+  onSlotDeferredSelectionChange,
+  onSubmitDeferredSelection,
+  onRequestReview,
+  cancelSelectionVersion = 0,
 }: Props) {
   const t = useTranslations('media');
   const activityBySlotRef = useRef<Record<string, GuidedSessionMediaActivity>>({});
@@ -93,7 +107,7 @@ export default function GuidedSessionMediaSection({
       ) : null}
 
       {canReplaceLiveMedia ? (
-        <LiveMediaReplacement session={session} directUploadEnabled={directUploadEnabled} onSessionUpdated={onSessionUpdated} />
+        <LiveMediaReplacement key={session.id} session={session} directUploadEnabled={directUploadEnabled} onSessionUpdated={onSessionUpdated} allowOffsetEdit={allowOffsetEdit} onOffsetChange={onOffsetChange} onPendingSelectionChange={onPendingSelectionChange} onDeferredSubmitChange={onSubmitDeferredSelection} onRequestReview={onRequestReview} cancelSelectionVersion={cancelSelectionVersion} />
       ) : null}
 
       <ul className="creator-workspace__media-list">
@@ -102,15 +116,18 @@ export default function GuidedSessionMediaSection({
             const liveCover = canReplaceLiveCover && slot.id === 'cover';
             return (
               <GuidedSessionMediaSlot
-                key={slot.id}
+                key={`${session.id}-${slot.id}`}
                 slot={slot}
                 session={session}
-                disabled={liveCover ? false : !isEditable}
+                disabled={liveCover ? !allowOffsetEdit : !isEditable}
                 preserveCurrentCover={liveCover}
                 allowRemove={!liveCover}
                 directUploadEnabled={directUploadEnabled}
                 onSessionUpdated={onSessionUpdated}
                 onActivityChange={reportSlotActivity}
+                onDeferredSelectionChange={onSlotDeferredSelectionChange}
+                onSubmitDeferredSelection={onSubmitDeferredSelection}
+                cancelDeferredSelectionVersion={cancelSelectionVersion}
               />
             );
           },

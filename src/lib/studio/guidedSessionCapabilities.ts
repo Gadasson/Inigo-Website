@@ -80,6 +80,8 @@ const LIVE_LOCKED_FORM_FIELDS = new Set<GuidedSessionFormFieldId>([
   'duration',
   'language',
   'practice',
+  // Public creator attribution is managed through the authorized reassignment workflow.
+  'instructor',
 ]);
 
 export function isGuidedSessionFieldDisabled(

@@ -130,6 +130,46 @@ describe('session capabilities', () => {
     assert.equal(isGuidedSessionFieldDisabled('duration', caps), true);
     assert.equal(isGuidedSessionFieldDisabled('language', caps), true);
     assert.equal(isGuidedSessionFieldDisabled('practice', caps), true);
+    assert.equal(isGuidedSessionFieldDisabled('instructor', caps), true);
+  });
+
+  it('supports owner and authorized on-behalf live edits without changing creator or ownership', () => {
+    const caps = studioEditorCapabilities({ status: 'available', is_available: true });
+    const cases = [
+      session({ ownership: { kind: 'self', locked: false, instructor: null }, instructor: 'Ada' }),
+      session({
+        ownership: {
+          kind: 'instructor',
+          locked: true,
+          instructor: {
+            guideId: 12,
+            displayName: 'Nataly Cohen',
+            displayNameEn: 'Nataly Cohen',
+            displayNameHe: 'נטלי כהן',
+            photoUrl: null,
+            slug: 'nataly-cohen',
+            distinguishingLabel: null,
+          },
+        },
+        created_on_behalf: true,
+        owner_user_id: 9,
+        created_by_user_id: 2,
+        instructor: 'נטלי כהן',
+      }),
+    ];
+
+    for (const owned of cases) {
+      assert.equal(caps.canEditLiveMetadata, true);
+      assert.equal(isGuidedSessionFieldDisabled('instructor', caps), true);
+      const baseline = sessionToEditorForm(owned);
+      const changed = { ...baseline, title: `${baseline.title} edited` };
+      const patch = buildLiveGuidedSessionPatch(changed, baseline);
+      assert.deepEqual(Object.keys(patch), ['title']);
+      assert.equal(changed.instructor, owned.instructor);
+      assert.equal(Object.hasOwn(patch, 'ownership'), false);
+      assert.equal(Object.hasOwn(patch, 'owner_user_id'), false);
+      assert.equal(Object.hasOwn(patch, 'created_by_user_id'), false);
+    }
   });
 
   it('keeps archived sessions read-only', () => {
@@ -149,6 +189,24 @@ describe('live patch payload', () => {
   it('patches title only', () => {
     const patch = buildLiveGuidedSessionPatch(form({ title: 'Evening breath' }), baseline);
     assert.deepEqual(patch, { title: 'Evening breath' });
+  });
+
+  it('keeps published practice offsets in the explicit live patch', () => {
+    const patch = buildLiveGuidedSessionPatch(
+      form({ practiceStartAudioSeconds: 42, practiceStartVideoSeconds: null }),
+      form({ practiceStartAudioSeconds: 10, practiceStartVideoSeconds: 8 }),
+    );
+    assert.deepEqual(patch, {
+      practice_start_audio_seconds: 42,
+      practice_start_video_seconds: null,
+    });
+  });
+
+  it('provides translated explicit edit and safety confirmation labels', () => {
+    assert.equal(en.editor.editPractice, 'Edit practice');
+    assert.equal(he.editor.editPractice, 'עריכת התרגול');
+    assert.match(en.editor.descriptionSafetyNotice, /resets safety approval/);
+    assert.match(he.editor.descriptionSafetyNotice, /אישור הבטיחות/);
   });
 
   it('sends only the safe fields that changed', () => {

@@ -27,6 +27,13 @@ type Props = {
   mediaBusy?: boolean;
   submitForApproval?: boolean;
   directUploadEnabled?: boolean;
+  allowOffsetEdit?: boolean;
+  onOffsetChange?: (mediaKind: 'audio' | 'video', seconds: number | null) => void;
+  onPendingSelectionChange?: (slotId: string, pending: boolean) => void;
+  onSlotDeferredSelectionChange?: (slotId: string, pending: boolean) => void;
+  onSubmitDeferredSelection?: (slotId: string, submit: (() => Promise<boolean>) | null) => void;
+  onRequestReview?: () => void;
+  cancelSelectionVersion?: number;
 };
 
 /**
@@ -51,25 +58,36 @@ export default function GuidedSessionWorkspaceTabs({
   mediaBusy = false,
   submitForApproval = false,
   directUploadEnabled = false,
+  allowOffsetEdit = false,
+  onOffsetChange,
+  onPendingSelectionChange,
+  onSlotDeferredSelectionChange,
+  onSubmitDeferredSelection,
+  onRequestReview,
+  cancelSelectionVersion = 0,
 }: Props) {
-  const showMediaPane =
-    activeSection === 'media' || activeSection === 'preview' || activeSection === 'share';
+  const showMediaPane = activeSection === 'media';
 
   return (
     <>
-      {showMediaPane ? (
-        <div hidden={activeSection !== 'media'}>
-          <GuidedSessionMediaSection
-            session={session}
-            isEditable={isEditable}
-            canReplaceLiveMedia={canReplaceLiveMedia}
-            canReplaceLiveCover={canReplaceLiveCover}
-            directUploadEnabled={directUploadEnabled}
-            onSessionUpdated={onSessionUpdated}
-            onMediaActivityChange={onMediaActivityChange}
-          />
-        </div>
-      ) : null}
+      <div hidden={!showMediaPane}>
+        <GuidedSessionMediaSection
+          session={session}
+          isEditable={isEditable}
+          canReplaceLiveMedia={canReplaceLiveMedia}
+          canReplaceLiveCover={canReplaceLiveCover}
+          directUploadEnabled={directUploadEnabled}
+          onSessionUpdated={onSessionUpdated}
+          onMediaActivityChange={onMediaActivityChange}
+          allowOffsetEdit={allowOffsetEdit}
+          onOffsetChange={onOffsetChange}
+          onPendingSelectionChange={onPendingSelectionChange}
+          onSlotDeferredSelectionChange={onSlotDeferredSelectionChange}
+          onSubmitDeferredSelection={onSubmitDeferredSelection}
+          onRequestReview={onRequestReview}
+          cancelSelectionVersion={cancelSelectionVersion}
+        />
+      </div>
 
       {activeSection === 'preview' ? (
         <GuidedSessionPreviewSection session={session} form={form} />

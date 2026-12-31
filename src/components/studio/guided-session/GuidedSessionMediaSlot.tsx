@@ -57,6 +57,9 @@ type Props = {
   onSessionUpdated: OnGuidedSessionMediaUpdated;
   /** Stable callback preferred — slot id is provided by this component. */
   onActivityChange?: (slotId: string, activity: GuidedSessionMediaActivity) => void;
+  onDeferredSelectionChange?: (slotId: string, pending: boolean) => void;
+  onSubmitDeferredSelection?: (slotId: string, submit: (() => Promise<boolean>) | null) => void;
+  cancelDeferredSelectionVersion?: number;
 };
 
 type SlotPhase =
@@ -118,6 +121,9 @@ export default function GuidedSessionMediaSlot({
   directUploadEnabled = false,
   onSessionUpdated,
   onActivityChange,
+  onDeferredSelectionChange,
+  onSubmitDeferredSelection,
+  cancelDeferredSelectionVersion = 0,
 }: Props) {
   const { getIdToken } = useAuth();
   const t = useTranslations('media');
@@ -127,13 +133,17 @@ export default function GuidedSessionMediaSlot({
   const playbackRef = useRef<HTMLMediaElement | null>(null);
   const localObjectUrlRef = useRef<string | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadFileRef = useRef<((file: File) => Promise<boolean>) | null>(null);
   const [phase, setPhase] = useState<SlotPhase>('idle');
   const [uploadPercent, setUploadPercent] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pendingAttach, setPendingAttach] = useState<PendingMediaAttach | null>(null);
   const [localObjectUrl, setLocalObjectUrl] = useState<string | null>(null);
+  const [deferredCoverFile, setDeferredCoverFile] = useState<File | null>(null);
+  const previousCancelVersionRef = useRef(cancelDeferredSelectionVersion);
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
   const [restoredPending, setRestoredPending] = useState(false);
+
 
   useEffect(() => {
     if (restoredPending || disabled) return;
@@ -156,6 +166,19 @@ export default function GuidedSessionMediaSlot({
       }
     };
   }, []);
+
+  useEffect(() => () => {
+    if (preserveCurrentCover) onDeferredSelectionChange?.(slot.id, false);
+  }, [onDeferredSelectionChange, preserveCurrentCover, slot.id]);
+
+  useEffect(() => {
+    if (previousCancelVersionRef.current === cancelDeferredSelectionVersion) return;
+    previousCancelVersionRef.current = cancelDeferredSelectionVersion;
+    if (!preserveCurrentCover) return;
+    setDeferredCoverFile(null);
+    revokeLocalObjectUrl();
+    onDeferredSelectionChange?.(slot.id, false);
+  }, [cancelDeferredSelectionVersion, onDeferredSelectionChange, preserveCurrentCover, slot.id]);
 
   const revokeLocalObjectUrl = () => {
     if (localObjectUrlRef.current) {
@@ -392,37 +415,8 @@ export default function GuidedSessionMediaSlot({
     }
   };
 
-  const onFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-
-    if (!file || disabled) return;
-
+  const uploadFile = async (file: File): Promise<boolean> => {
     clearPendingAttach();
-
-    const attachError = validateGuidedSessionMediaAttach(session, slot.role, isAttached);
-    if (attachError) {
-      setPhase('idle');
-      setError(formatValidationError(attachError));
-      setUploadPercent(0);
-      return;
-    }
-
-    const validationError = validateGuidedSessionMediaFile(file, slot.role);
-    if (validationError) {
-      setPhase('idle');
-      setError(formatValidationError(validationError));
-      setUploadPercent(0);
-      return;
-    }
-
-    if (!isFirebaseStorageConfigured()) {
-      setPhase('idle');
-      setError(formatUploadError(new MediaUploadError('config', '', null)));
-      setUploadPercent(0);
-      return;
-    }
-
     setLocalPreviewFromFile(file);
     setPhase('uploading');
     const uploadController = new AbortController();
@@ -448,8 +442,11 @@ export default function GuidedSessionMediaSlot({
       uploadAbortRef.current = null;
       clearPendingAttach();
       revokeLocalObjectUrl();
+      setDeferredCoverFile(null);
+      if (preserveCurrentCover) onDeferredSelectionChange?.(slot.id, false);
       setPhase('idle');
       setUploadPercent(0);
+      return true;
     } catch (err) {
       uploadAbortRef.current = null;
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -457,19 +454,58 @@ export default function GuidedSessionMediaSlot({
         setPhase('idle');
         setUploadPercent(0);
         setError(null);
-        return;
+        return false;
       }
       const nextPending = getPendingMediaAttach(err);
       if (nextPending) {
         persistPending(nextPending);
+        setDeferredCoverFile(null);
+        if (preserveCurrentCover) onDeferredSelectionChange?.(slot.id, false);
         setPhase('attach_pending');
       } else {
-        revokeLocalObjectUrl();
+        if (!preserveCurrentCover) revokeLocalObjectUrl();
         setPhase('error');
       }
       setUploadPercent(0);
       setError(formatUploadError(err));
+      return false;
     }
+  };
+  uploadFileRef.current = uploadFile;
+
+  useEffect(() => {
+    if (!preserveCurrentCover || !deferredCoverFile) {
+      onSubmitDeferredSelection?.(slot.id, null);
+      return;
+    }
+    onSubmitDeferredSelection?.(slot.id, () => uploadFileRef.current?.(deferredCoverFile) ?? Promise.resolve(false));
+  }, [deferredCoverFile, onSubmitDeferredSelection, preserveCurrentCover, slot.id]);
+
+  const onFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || disabled) return;
+
+    const attachError = validateGuidedSessionMediaAttach(session, slot.role, isAttached);
+    if (attachError) {
+      setPhase('idle'); setError(formatValidationError(attachError)); setUploadPercent(0); return;
+    }
+    const validationError = validateGuidedSessionMediaFile(file, slot.role);
+    if (validationError) {
+      setPhase('idle'); setError(formatValidationError(validationError)); setUploadPercent(0); return;
+    }
+    if (!isFirebaseStorageConfigured()) {
+      setPhase('idle'); setError(formatUploadError(new MediaUploadError('config', '', null))); setUploadPercent(0); return;
+    }
+    if (preserveCurrentCover) {
+      setLocalPreviewFromFile(file);
+      setDeferredCoverFile(file);
+      onDeferredSelectionChange?.(slot.id, true);
+      setPhase('idle');
+      setError(null);
+      return;
+    }
+    await uploadFile(file);
   };
 
   const isBusy =
@@ -538,6 +574,20 @@ export default function GuidedSessionMediaSlot({
               className="creator-workspace__media-thumb creator-workspace__media-thumb--pending"
             />
             <span className="creator-workspace__media-pending-badge">{t('pendingPreviewBadge')}</span>
+          </div>
+        ) : null}
+
+        {preserveCurrentCover && deferredCoverFile && localObjectUrl ? (
+          <div className="creator-workspace__replacement-local-preview">
+            <strong>{t('proposedCover')}</strong>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={localObjectUrl} alt={t('proposedCover')} className="creator-workspace__media-thumb" />
+            <span className="creator-workspace__media-filename">{deferredCoverFile.name}</span>
+            <div className="creator-workspace__media-recovery">
+              <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--primary" onClick={() => void uploadFile(deferredCoverFile)}>{t('submitSelectedCover')}</button>
+              <button type="button" className="creator-workspace__media-btn" onClick={onChooseFile}>{t('buttonReplaceCover')}</button>
+              <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" onClick={() => { setDeferredCoverFile(null); revokeLocalObjectUrl(); setError(null); onDeferredSelectionChange?.(slot.id, false); }}>{t('cancelSelection')}</button>
+            </div>
           </div>
         ) : null}
 
