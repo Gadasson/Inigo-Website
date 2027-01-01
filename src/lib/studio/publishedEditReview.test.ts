@@ -6,6 +6,8 @@ import he from '../../../messages/studio.he.json';
 import { createDeferredMediaSelection, releaseDeferredMediaSelection } from '@/lib/studio/deferredMediaSelection';
 import { liveEditReviewEntries, publishedEditKind } from '@/lib/studio/liveEditReview';
 import { createDefaultGuidedSessionForm } from '@/lib/studio/guidedSessionEditorForm';
+import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
+import { studioEditorCapabilities } from '@/lib/studio/guidedSessionCapabilities';
 
 describe('deferred published replacement selection', () => {
   it('creates and releases a local preview without invoking a network operation', () => {
@@ -62,6 +64,56 @@ describe('deferred published replacement selection', () => {
 });
 
 describe('published edit review', () => {
+  it('enables explicit editing for previously published offline sessions while keeping draft autosave disabled', () => {
+    const session = { status: 'available', is_available: false, published_at: '2026-12-10T00:00:00Z' };
+    assert.equal(studioSessionPhase(session), 'offline');
+    assert.deepEqual(studioEditorCapabilities(session), {
+      canEditDraft: false,
+      canEditLiveMetadata: true,
+      canReplaceLiveMedia: true,
+      canReplaceLiveCover: true,
+    });
+    assert.deepEqual(studioEditorCapabilities({ ...session, editorial: { can_edit: true } }), {
+      canEditDraft: false,
+      canEditLiveMetadata: true,
+      canReplaceLiveMedia: true,
+      canReplaceLiveCover: true,
+    });
+    assert.equal(studioEditorCapabilities({ status: 'available', is_available: false }).canEditLiveMetadata, false);
+    assert.equal(studioEditorCapabilities({ status: 'archived', is_available: false, published_at: session.published_at }).canEditLiveMetadata, false);
+
+    const media = readFileSync('src/components/studio/guided-session/GuidedSessionMediaSection.tsx', 'utf8');
+    const replacement = readFileSync('src/components/studio/guided-session/LiveMediaReplacement.tsx', 'utf8');
+    const editor = readFileSync('src/components/studio/GuidedSessionEditor.tsx', 'utf8');
+    const share = readFileSync('src/components/studio/guided-session/GuidedSessionShareSection.tsx', 'utf8');
+    assert.match(media, /studioSessionPhase\(session\) === 'offline'/);
+    assert.match(media, /!canReplaceLiveMedia && !isPreviouslyPublishedOffline/);
+    assert.match(media, /offlinePublished=\{isPreviouslyPublishedOffline\}/);
+    assert.match(replacement, /\{directUploadEnabled \? \(/);
+    assert.match(replacement, /allowOffsetEdit && !selectedCover/);
+    assert.match(editor, /sessionPhase === 'offline' \? 'offline' : status/);
+    assert.match(editor, /published_at: session\.published_at/);
+    assert.match(editor, /\{canEditLiveMetadata\s*\?/);
+    assert.match(editor, /identity=\{[\s\S]*editPractice[\s\S]*reviewChanges[\s\S]*cancelChanges/);
+    assert.match(editor, /offlineReviewNote/);
+    assert.match(share, /if \(isPreviouslyPublishedOffline\)/);
+    const css = readFileSync('src/app/studio/studio.css', 'utf8');
+    assert.match(css, /\.studio-root section\.studio-cr-panel--history\s*\{\s*padding:/);
+    assert.match(editor, /studio-cr-panel--history[\s\S]*<details>/);
+    assert.match(en.editor.offlinePublicNote, /unavailable to the public/);
+    assert.match(he.editor.offlinePublicNote, /אינו זמין כרגע לציבור/);
+    assert.match(en.editor.offlineEditingNote, /while this practice stays offline/);
+    assert.match(he.editor.offlineReviewNote, /יישאר לא זמין לציבור/);
+    assert.match(en.media.offlineReadLede, /unavailable to the public/);
+    assert.match(en.media.offlineEditLede, /remains offline/);
+    assert.match(he.media.offlineReadLede, /אינו זמין לציבור/);
+    assert.match(he.media.offlineEditLede, /נשאר מחוץ לאפליקציה/);
+    assert.equal(en.replacement.publishedOfflineBadge, 'Previously published');
+    assert.equal(he.replacement.publishedOfflineBadge, 'פורסם בעבר');
+    assert.match(en.publish.offlineBody, /existing authorized review workflow/);
+    assert.match(he.publish.offlineBody, /בהרשאה מתאימה/);
+  });
+
   it('uses translated field labels and only emits changed patch entries', () => {
     const baseline = createDefaultGuidedSessionForm('Ada');
     baseline.title = 'Before';

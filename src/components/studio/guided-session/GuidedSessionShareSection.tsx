@@ -18,6 +18,7 @@ import {
   type PublishControlError,
 } from '@/lib/studio/parsePublishControlError';
 import type { WorkspaceReadiness } from '@/lib/studio/workspaceReadiness';
+import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
 import WorkspaceReadinessChecklist from '@/components/studio/workspace/WorkspaceReadinessChecklist';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
 import {
@@ -83,6 +84,7 @@ export default function GuidedSessionShareSection({
     editorialStatus === 'in_review' ||
     editorialStatus === 'resubmitted';
   const isLive = status === 'available' && isAvailable;
+  const isPreviouslyPublishedOffline = studioSessionPhase(session) === 'offline';
   const { publishable } = readiness;
   const pendingWork = mediaBusy || !publishable;
 
@@ -236,6 +238,24 @@ export default function GuidedSessionShareSection({
               </Link>
             </div>
           )}
+        </div>
+      </section>
+    );
+  }
+
+  if (isPreviouslyPublishedOffline) {
+    return (
+      <section className="creator-workspace__section" aria-labelledby="workspace-publish-heading">
+        <h2 id="workspace-publish-heading" className="creator-workspace__section-title">
+          {t('offlineTitle')}
+        </h2>
+        <div className="creator-workspace__published creator-workspace__published--offline" role="status">
+          <p className="creator-workspace__published-text">{t('offlineBody')}</p>
+          <div className="creator-workspace__published-actions">
+            <Link href="/studio?tab=sessions" className="creator-workspace__published-btn">
+              {t('backToSessions')}
+            </Link>
+          </div>
         </div>
       </section>
     );

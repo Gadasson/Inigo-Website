@@ -13,6 +13,7 @@ import GuidedSessionMediaSlot from '@/components/studio/guided-session/GuidedSes
 import LiveMediaReplacement from '@/components/studio/guided-session/LiveMediaReplacement';
 import { useTranslations } from 'next-intl';
 import { showEditablePublishedCoverSlot } from '@/lib/studio/mediaReplacement';
+import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
 
 type Props = {
   session: StudioGuidedSession;
@@ -53,6 +54,8 @@ export default function GuidedSessionMediaSection({
   cancelSelectionVersion = 0,
 }: Props) {
   const t = useTranslations('media');
+  const isPreviouslyPublishedOffline = studioSessionPhase(session) === 'offline';
+  const showLegacyOfflineCoverSlot = isPreviouslyPublishedOffline && canReplaceLiveMedia && !directUploadEnabled;
   const activityBySlotRef = useRef<Record<string, GuidedSessionMediaActivity>>({});
   const onMediaActivityChangeRef = useRef(onMediaActivityChange);
   onMediaActivityChangeRef.current = onMediaActivityChange;
@@ -90,9 +93,9 @@ export default function GuidedSessionMediaSection({
         {t('title')}
       </h2>
       <p className="creator-workspace__section-lede">
-        {canReplaceLiveMedia ? t('liveLede') : t('lede')}
+        {isPreviouslyPublishedOffline ? t(allowOffsetEdit ? 'offlineEditLede' : 'offlineReadLede') : canReplaceLiveMedia ? t('liveLede') : t('lede')}
       </p>
-      {canReplaceLiveMedia ? null : <p className="creator-workspace__section-note">{t('uploadFlowNote')}</p>}
+      {!canReplaceLiveMedia && !isPreviouslyPublishedOffline ? <p className="creator-workspace__section-note">{t('uploadFlowNote')}</p> : null}
 
       {hasGuidedSessionPrimaryMediaConflict(session) ? (
         <p className="studio-form__error" role="alert">
@@ -107,11 +110,11 @@ export default function GuidedSessionMediaSection({
       ) : null}
 
       {canReplaceLiveMedia ? (
-        <LiveMediaReplacement key={session.id} session={session} directUploadEnabled={directUploadEnabled} onSessionUpdated={onSessionUpdated} allowOffsetEdit={allowOffsetEdit} onOffsetChange={onOffsetChange} onPendingSelectionChange={onPendingSelectionChange} onDeferredSubmitChange={onSubmitDeferredSelection} onRequestReview={onRequestReview} cancelSelectionVersion={cancelSelectionVersion} />
+        <LiveMediaReplacement key={session.id} session={session} directUploadEnabled={directUploadEnabled} offlinePublished={isPreviouslyPublishedOffline} onSessionUpdated={onSessionUpdated} allowOffsetEdit={allowOffsetEdit} onOffsetChange={onOffsetChange} onPendingSelectionChange={onPendingSelectionChange} onDeferredSubmitChange={onSubmitDeferredSelection} onRequestReview={onRequestReview} cancelSelectionVersion={cancelSelectionVersion} />
       ) : null}
 
-      <ul className="creator-workspace__media-list">
-        {GUIDED_SESSION_MEDIA_SLOTS.filter((slot) => (!canReplaceLiveMedia || slot.id === 'cover') && !(canReplaceLiveCover && !showEditablePublishedCoverSlot(directUploadEnabled) && slot.id === 'cover')).map(
+      {!isPreviouslyPublishedOffline || showLegacyOfflineCoverSlot ? <ul className="creator-workspace__media-list">
+        {GUIDED_SESSION_MEDIA_SLOTS.filter((slot) => (!canReplaceLiveMedia || slot.id === 'cover') && (!isPreviouslyPublishedOffline || slot.id === 'cover') && !(canReplaceLiveCover && !showEditablePublishedCoverSlot(directUploadEnabled) && !isPreviouslyPublishedOffline && slot.id === 'cover')).map(
           (slot) => {
             const liveCover = canReplaceLiveCover && slot.id === 'cover';
             return (
@@ -132,7 +135,7 @@ export default function GuidedSessionMediaSection({
             );
           },
         )}
-      </ul>
+      </ul> : null}
     </section>
   );
 }

@@ -44,17 +44,18 @@ export type StudioEditorCapabilities = {
 export function studioEditorCapabilities(session: {
   status?: string | null;
   is_available?: boolean | null;
+  published_at?: string | null;
   editorial?: { can_edit?: boolean } | null;
 } | null | undefined): StudioEditorCapabilities {
   const phase: StudioSessionPhase = studioSessionPhase(session);
   const returnedEditable = session?.editorial?.can_edit === true;
-  const draft = phase === 'draft' || returnedEditable || creatorCanEditSession(session ?? {});
-  const live = phase === 'live';
+  const draft = phase === 'draft' || (phase !== 'offline' && (returnedEditable || creatorCanEditSession(session ?? {})));
+  const publishedEditable = phase === 'live' || phase === 'offline';
   return {
     canEditDraft: draft,
-    canEditLiveMetadata: live,
-    canReplaceLiveMedia: live,
-    canReplaceLiveCover: live,
+    canEditLiveMetadata: publishedEditable,
+    canReplaceLiveMedia: publishedEditable,
+    canReplaceLiveCover: publishedEditable,
   };
 }
 

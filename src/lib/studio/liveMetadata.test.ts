@@ -172,6 +172,32 @@ describe('session capabilities', () => {
     }
   });
 
+  it('supports self and delegated offline editing from lifecycle eligibility only', () => {
+    const offlineSession = {
+      status: 'available',
+      is_available: false,
+      published_at: '2026-12-10T00:00:00Z',
+    };
+    const selfCaps = studioEditorCapabilities(offlineSession);
+    const delegatedOfflineSession = {
+      ...offlineSession,
+      ownership: { kind: 'instructor', locked: true },
+      created_on_behalf: true,
+      owner_user_id: 9,
+      created_by_user_id: 2,
+      instructor: 'נטלי כהן',
+    };
+    const delegatedCaps = studioEditorCapabilities(delegatedOfflineSession);
+    for (const caps of [selfCaps, delegatedCaps]) {
+      assert.equal(caps.canEditLiveMetadata, true);
+      assert.equal(caps.canReplaceLiveMedia, true);
+      assert.equal(caps.canEditDraft, false);
+      assert.equal(isGuidedSessionFieldDisabled('instructor', caps), true);
+    }
+    assert.equal(studioEditorCapabilities({ ...offlineSession, published_at: null }).canEditLiveMetadata, false);
+    assert.equal(studioEditorCapabilities({ ...offlineSession, status: 'draft' }).canEditLiveMetadata, false);
+  });
+
   it('keeps archived sessions read-only', () => {
     const caps = studioEditorCapabilities({ status: 'archived', is_available: false });
     assert.deepEqual(caps, {

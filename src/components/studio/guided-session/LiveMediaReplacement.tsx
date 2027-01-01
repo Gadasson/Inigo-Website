@@ -40,6 +40,7 @@ import PracticeStartOffsetField from '@/components/studio/guided-session/Practic
 type Props = {
   session: StudioGuidedSession;
   directUploadEnabled?: boolean;
+  offlinePublished?: boolean;
   onSessionUpdated: OnGuidedSessionMediaUpdated;
   allowOffsetEdit?: boolean;
   onOffsetChange?: (mediaKind: 'audio' | 'video', seconds: number | null) => void;
@@ -49,7 +50,7 @@ type Props = {
   cancelSelectionVersion?: number;
 };
 
-export default function LiveMediaReplacement({ session, directUploadEnabled = false, onSessionUpdated, allowOffsetEdit = false, onOffsetChange, onPendingSelectionChange, onDeferredSubmitChange, onRequestReview, cancelSelectionVersion = 0 }: Props) {
+export default function LiveMediaReplacement({ session, directUploadEnabled = false, offlinePublished = false, onSessionUpdated, allowOffsetEdit = false, onOffsetChange, onPendingSelectionChange, onDeferredSubmitChange, onRequestReview, cancelSelectionVersion = 0 }: Props) {
   const { getIdToken } = useAuth();
   const t = useTranslations('replacement');
   const tv = useTranslations('mediaValidation');
@@ -369,13 +370,14 @@ export default function LiveMediaReplacement({ session, directUploadEnabled = fa
   const showDiscard = allowOffsetEdit && !uploading && canDiscardReplacement(primaryReplacement);
   const coverActivity = replacementActivity(coverReplacement, 'thumbnail');
   const coverPreview = guidedSessionCoverPreviewUrl(session);
+  const currentMediaBadge = offlinePublished ? t('publishedOfflineBadge') : t('liveBadge');
   return (
     <div className="creator-workspace__replacement">
       {directUploadEnabled ? (
         <section className="creator-workspace__replacement-current" aria-label={t('currentCover')}>
           <div className="creator-workspace__replacement-heading">
             <h3>{t('currentCover')}</h3>
-            <span className="creator-workspace__replacement-live">{t('liveBadge')}</span>
+            <span className={`creator-workspace__replacement-live${offlinePublished ? ' creator-workspace__replacement-live--offline' : ''}`}>{currentMediaBadge}</span>
           </div>
           {coverPreview ? <Image className="creator-workspace__media-cover" src={coverPreview} alt={t('currentCover')} width={640} height={360} unoptimized /> : null}
           <div className="creator-workspace__replacement-proposal" role="status">
@@ -414,7 +416,7 @@ export default function LiveMediaReplacement({ session, directUploadEnabled = fa
       {mediaType ? <article className="creator-workspace__replacement-current">
         <div className="creator-workspace__replacement-heading">
           <h3>{mediaType === 'video' ? t('currentVideo') : t('currentAudio')}</h3>
-          <span className="creator-workspace__replacement-live">{t('liveBadge')}</span>
+          <span className={`creator-workspace__replacement-live${offlinePublished ? ' creator-workspace__replacement-live--offline' : ''}`}>{currentMediaBadge}</span>
         </div>
         {currentUrl && mediaType === 'video' ? (
           <video

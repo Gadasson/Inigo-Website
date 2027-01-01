@@ -2516,6 +2516,12 @@
   background: rgba(61, 107, 69, 0.12);
 }
 
+.studio-editor__status-badge--offline {
+  color: #704d17;
+  border-color: rgba(159, 111, 30, 0.26);
+  background: #f8efd9;
+}
+
 .studio-editor__status-badge--archived {
   color: #888880;
   background: rgba(136, 136, 128, 0.14);
@@ -2836,6 +2842,12 @@
   justify-content: space-between;
   gap: 0.75rem;
   margin-bottom: 0.75rem;
+}
+
+.creator-workspace__replacement-live--offline {
+  color: #704d17;
+  border-color: rgba(159, 111, 30, 0.22);
+  background: #f8efd9;
 }
 
 .creator-workspace__replacement-heading h3,
@@ -5773,9 +5785,38 @@ section.studio-sp-guidance__section--urgent {
   cursor: pointer;
 }
 
+/* The Studio section reset has higher specificity than component class rules.
+   Keep this history card's own spacing local to the card. */
+.studio-root section.studio-cr-panel--history {
+  padding: 0.95rem 1rem;
+}
+
+.studio-cr-panel--history details {
+  min-width: 0;
+}
+
+.studio-cr-panel--history .studio-cr-panel__toggle {
+  align-items: center;
+  text-align: start;
+}
+
 .studio-cr-panel__body {
   display: grid;
   gap: 0.75rem;
+}
+
+.creator-workspace__offline-notice {
+  margin: 0.75rem 0 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid rgba(159, 111, 30, 0.2);
+  border-radius: 0.75rem;
+  color: #654a1d;
+  background: #fbf5e8;
+  line-height: 1.5;
+}
+
+.creator-workspace__published--offline {
+  border-inline-start: 3px solid #c49a48;
 }
 
 .studio-cr-timeline {

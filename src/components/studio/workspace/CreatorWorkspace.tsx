@@ -24,6 +24,7 @@ type Props = {
   welcomeMessage?: string | null;
   onDismissWelcome?: () => void;
   identity?: ReactNode;
+  notice?: ReactNode;
   children: ReactNode;
 };
 
@@ -40,6 +41,7 @@ export default function CreatorWorkspace({
   welcomeMessage = null,
   onDismissWelcome,
   identity = null,
+  notice = null,
   children,
 }: Props) {
   const t = useTranslations('editor');
@@ -64,6 +66,7 @@ export default function CreatorWorkspace({
           </span>
         </div>
         {identity}
+        {notice}
         {lastSavedLabel ? (
           <p
             className={`creator-workspace__saved studio-editor__save-status${

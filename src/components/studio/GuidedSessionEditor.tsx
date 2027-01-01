@@ -205,6 +205,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
       ? {
           status: session.status,
           is_available: session.is_available,
+          published_at: session.published_at,
           editorial: session.editorial,
         }
       : { status },
@@ -886,7 +887,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
   return (
     <CreatorWorkspace
       title={form.title}
-      status={status}
+      status={sessionPhase === 'offline' ? 'offline' : status}
       statusLabel={statusLabel}
       lastSavedLabel={lastSavedLabel}
       saveState={saveState}
@@ -895,6 +896,11 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
       readiness={isEditable ? workspaceReadiness : null}
       welcomeMessage={welcomeVisible && isEditable ? t('welcomeHint') : null}
       onDismissWelcome={dismissWelcome}
+      notice={sessionPhase === 'offline' ? (
+        <p className="creator-workspace__offline-notice" role="status">
+          {liveEditMode ? t('offlineEditingNote') : t('offlinePublicNote')}
+        </p>
+      ) : null}
       identity={
         <>
           {canEditLiveMetadata ? (
@@ -902,7 +908,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
               {!liveEditMode ? (
                 <button type="button" className="studio-form__submit" onClick={() => setLiveEditMode(true)}>{t('editPractice')}</button>
               ) : <>
-                <p className="creator-workspace__section-note">{t('liveDetailsNote')}{liveHasChanges && form.description !== baseline?.description ? ` ${t('descriptionSafetyNotice')}` : ''}</p>
+                <p className="creator-workspace__section-note">{sessionPhase === 'offline' ? t('offlineEditingNote') : t('liveDetailsNote')}{liveHasChanges && form.description !== baseline?.description ? ` ${t('descriptionSafetyNotice')}` : ''}</p>
                 <button type="button" className="studio-form__submit" disabled={(!liveHasChanges && pendingMediaSelections.size === 0) || saveState === 'saving'} onClick={() => void savePublishedChanges()}>{t('reviewChanges')}</button>
                 <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" disabled={saveState === 'saving' || mediaActivity.uploading} onClick={() => { if (liveHasChanges || pendingMediaSelections.size) setCancelReviewOpen(true); else setLiveEditMode(false); }}>{t('cancelChanges')}</button>
               </>}
@@ -973,18 +979,22 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
         </section>
       ) : null}
       {session.editorial?.history?.length ? (
-        <section className="studio-cr-panel" aria-label={tReview('history.title')}>
-          <h2 className="studio-cr-block__title">{tReview('history.title')}</h2>
-          <ol className="studio-cr-timeline">
-            {session.editorial.history.map((event, index) => (
-              <li key={`${event.kind}-${event.created_at ?? index}`} className="studio-cr-timeline__item">
-                <p className="studio-cr-timeline__title">
-                  {tReview(historyEventLabelKey(event.kind) as never)}
-                </p>
-                {event.message ? <p className="studio-cr-timeline__body">{event.message}</p> : null}
-              </li>
-            ))}
-          </ol>
+        <section className="studio-cr-panel studio-cr-panel--history" aria-label={tReview('history.title')}>
+          <details>
+            <summary className="studio-cr-panel__toggle">{tReview('history.title')}</summary>
+            <div className="studio-cr-panel__body">
+              <ol className="studio-cr-timeline">
+                {session.editorial.history.map((event, index) => (
+                  <li key={`${event.kind}-${event.created_at ?? index}`} className="studio-cr-timeline__item">
+                    <p className="studio-cr-timeline__title">
+                      {tReview(historyEventLabelKey(event.kind) as never)}
+                    </p>
+                    {event.message ? <p className="studio-cr-timeline__body">{event.message}</p> : null}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </details>
         </section>
       ) : null}
 
@@ -1121,6 +1131,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
         onConfirm={() => void confirmPublishedChanges()}
       >
         <div className="studio-confirm-dialog__text creator-workspace__review-content">
+          {sessionPhase === 'offline' ? <p className="creator-workspace__offline-notice">{t('offlineReviewNote')}</p> : null}
           {pendingReviewEntries.length ? <section><h4>{t('reviewImmediateGroup')}</h4><ul>{pendingReviewEntries.map((entry, index) => <li key={`${entry.field}-${index}`}><strong>{entry.field === 'practiceStartAudioLabel' || entry.field === 'practiceStartVideoLabel' ? tMedia(entry.field as never) : tf(entry.field as never)}</strong>{entry.field === 'description' ? <details><summary>{t('showComparison')}</summary><p>{entry.previous} → {entry.next}</p></details> : <p>{entry.previous} → {entry.next}</p>}</li>)}</ul></section> : null}
           {pendingMediaSelections.size ? <section><h4>{t(guidedMediaDirectUploadEnabled ? 'reviewApprovalMediaGroup' : 'reviewImmediateMediaGroup')}</h4><p>{t('reviewSelectedMedia', { count: pendingMediaSelections.size })}</p></section> : null}
           {pendingReviewEntries.some((entry) => entry.field === 'description') ? <section><h4>{t('reviewSafetyGroup')}</h4><p>{t('descriptionSafetyNotice')}</p></section> : null}

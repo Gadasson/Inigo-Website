@@ -6,7 +6,16 @@ import { uploadLiveMediaReplacement } from '@/lib/studio/liveMediaReplacementUpl
 import { parseStudioAccess } from '@/lib/api/studioBootstrap';
 import { normalizeGuidedMediaContentType } from '@/lib/studio/guidedSessionMedia';
 
-const session = { id: 42, session_id: 'session-42' } as never;
+const session = {
+  id: 42,
+  session_id: 'session-42',
+  status: 'available',
+  is_available: false,
+  published_at: '2026-12-10T00:00:00Z',
+  ownership: { kind: 'instructor', locked: true },
+  created_on_behalf: true,
+  instructor: 'נטלי כהן',
+} as never;
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: { 'Content-Type': 'application/json' },
@@ -149,9 +158,51 @@ describe('guided media direct upload contract', () => {
     try {
       const outcome = await uploadLiveMediaReplacement({ session, file: new File(['vid'], 'clip.mp4', { type: 'video/mp4' }), mediaType: 'video', getIdToken: async () => 'api-token', directUploadEnabled: true });
       assert.equal(outcome.kind, 'uploaded');
+      assert.equal(apiBodies.length, 3, 'replacement start, intent creation, then attach are the only API mutations');
+      assert.deepEqual(apiBodies[0], { extension: 'mp4', media_type: 'video' });
       assert.equal(apiBodies[1]?.revision_generation, 'revision-8');
       assert.deepEqual(ReplacementXhr.last.headers, { 'Content-Type': 'video/mp4' });
       assert.equal(ReplacementXhr.last.withCredentials, false);
+    } finally {
+      globalThis.fetch = originalFetch;
+      globalThis.XMLHttpRequest = originalXhr;
+    }
+  });
+
+  it('supports an offline audio replacement through the explicit intent flow', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalXhr = globalThis.XMLHttpRequest;
+    const calls: string[] = [];
+    class AudioReplacementXhr {
+      withCredentials = true;
+      status = 200;
+      upload = { onprogress: null as null | ((event: { lengthComputable: boolean; total: number; loaded: number }) => void) };
+      onload: null | (() => void) = null;
+      onerror: null | (() => void) = null;
+      onabort: null | (() => void) = null;
+      open(method: string, url: string) { calls.push(`GCS:${method}:${url}`); }
+      setRequestHeader() {}
+      send() { this.onload?.(); }
+      abort() { this.onabort?.(); }
+    }
+    globalThis.XMLHttpRequest = AudioReplacementXhr as unknown as typeof XMLHttpRequest;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith('/media-replacement/')) return json({ media_replacement: { id: 5, generation: 'offline-audio-rev', media_type: 'audio', status: 'awaiting_upload', upload_storage_path: 'guided-sessions/revisions/offline-audio-rev/audio.mp3' } }, 201);
+      if (url.endsWith('/media-upload-intents/')) {
+        assert.deepEqual(JSON.parse(String(init?.body)), { media_role: 'audio', extension: 'mp3', content_type: 'audio/mpeg', size_bytes: 3, revision_generation: 'offline-audio-rev' });
+        return json({ upload_id: 'offline-audio-intent', revision_generation: 'offline-audio-rev', storage_path: 'guided-sessions/revisions/offline-audio-rev/audio.mp3', upload_url: 'https://gcs.invalid/audio', content_type: 'audio/mpeg', size_bytes: 3, expires_at: '2030-01-01T00:00:00Z' }, 201);
+      }
+      return json({ id: 42, session_id: 'session-42', status: 'available', is_available: false, published_at: '2026-12-10T00:00:00Z', media_replacement: { id: 5, generation: 'offline-audio-rev', media_type: 'audio', status: 'ready_for_review' } });
+    }) as typeof fetch;
+    try {
+      const outcome = await uploadLiveMediaReplacement({ session, file: new File(['aud'], 'practice.mp3', { type: 'audio/mpeg' }), mediaType: 'audio', getIdToken: async () => 'api-token', directUploadEnabled: true });
+      assert.equal(outcome.kind, 'uploaded');
+      assert.match(calls[0]!, /media-replacement\/$/);
+      assert.match(calls[1]!, /media-upload-intents\/$/);
+      assert.match(calls[2]!, /^GCS:PUT:https:\/\/gcs\.invalid\/audio$/);
+      assert.match(calls[3]!, /media-upload-intents\/offline-audio-intent\/attach\/$/);
     } finally {
       globalThis.fetch = originalFetch;
       globalThis.XMLHttpRequest = originalXhr;
