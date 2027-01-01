@@ -8,6 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import ContentReviewHistoryPanel from '@/components/studio/content-review/ContentReviewHistoryPanel';
 import ContentReviewLifecycleDialog from '@/components/studio/content-review/ContentReviewLifecycleDialog';
 import ContentReviewMediaPreview from '@/components/studio/content-review/ContentReviewMediaPreview';
+import ContentReviewMediaReplacementPanel from '@/components/studio/content-review/ContentReviewMediaReplacementPanel';
 import ContentReviewMetadataStep from '@/components/studio/content-review/ContentReviewMetadataStep';
 import ContentReviewNotesPanel from '@/components/studio/content-review/ContentReviewNotesPanel';
 import ContentReviewPracticeFlowStep from '@/components/studio/content-review/ContentReviewPracticeFlowStep';
@@ -147,6 +148,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
   const fingerprintRef = useRef<string | null>(null);
   const lifecycleLock = useRef(false);
   const [historyReloadKey, setHistoryReloadKey] = useState(0);
+  const [mediaReplacementNotice, setMediaReplacementNotice] = useState('');
   const [creatorResponse, setCreatorResponse] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
@@ -232,6 +234,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
     publishingLock.current = false;
     setPublishing(false);
     setLifecycleMessage(null);
+    setMediaReplacementNotice('');
     setLifecycleError(null);
     setRequestOpen(false);
     setRejectOpen(false);
@@ -1211,6 +1214,9 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
             </button>
           ))}
         </nav>
+
+        {mediaReplacementNotice ? <p className="studio-form__success" role="status">{mediaReplacementNotice}</p> : null}
+        <ContentReviewMediaReplacementPanel detail={detail} onUpdated={applyLifecycleDetail} onNotice={setMediaReplacementNotice} />
 
         <div className="studio-cr-workspace__layout">
           {/* Media stays mounted across steps so playback is not reset. */}

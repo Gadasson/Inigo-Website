@@ -7,6 +7,7 @@ import {
   fetchContentReviewHistory,
   parseContentReviewApiFailure,
   type ContentReviewHistoryEvent,
+  type ContentReviewHistoryResponse,
 } from '@/lib/api/studioContentReview';
 import { formatSessionDate } from '@/lib/studio/formatSessionDate';
 import {
@@ -30,10 +31,12 @@ export default function ContentReviewHistoryPanel({ sessionId, reloadKey = 0 }: 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [events, setEvents] = useState<ContentReviewHistoryEvent[]>([]);
+  const [mediaReplacements, setMediaReplacements] = useState<ContentReviewHistoryResponse['media_replacements']>([]);
 
   useEffect(() => {
     setLoaded(false);
     setEvents([]);
+    setMediaReplacements([]);
     setError(null);
     setOpen(false);
   }, [sessionId]);
@@ -49,6 +52,7 @@ export default function ContentReviewHistoryPanel({ sessionId, reloadKey = 0 }: 
         const payload = await fetchContentReviewHistory(sessionId, token);
         if (cancelled) return;
         setEvents(dedupeEditorialHistory(payload.history));
+        setMediaReplacements(payload.media_replacements);
         setLoaded(true);
       } catch (err) {
         if (cancelled) return;
@@ -68,7 +72,7 @@ export default function ContentReviewHistoryPanel({ sessionId, reloadKey = 0 }: 
   }, [getIdToken, open, reloadKey, sessionId, t]);
 
   return (
-    <section className="studio-cr-panel" aria-labelledby="cr-history-heading">
+    <section className="studio-cr-panel studio-cr-panel--history" aria-labelledby="cr-history-heading">
       <button
         type="button"
         className="studio-cr-panel__toggle"
@@ -86,7 +90,7 @@ export default function ContentReviewHistoryPanel({ sessionId, reloadKey = 0 }: 
               {error}
             </p>
           ) : null}
-          {loaded && events.length === 0 ? (
+          {loaded && events.length === 0 && mediaReplacements.length === 0 ? (
             <p className="studio-cr-empty-inline">{t('history.empty')}</p>
           ) : null}
           <ol className="studio-cr-timeline">
@@ -120,6 +124,7 @@ export default function ContentReviewHistoryPanel({ sessionId, reloadKey = 0 }: 
               );
             })}
           </ol>
+          {mediaReplacements.length ? <ol className="studio-cr-timeline">{mediaReplacements.map((item) => { const roleKey = `mediaReview.roles.${item.media_role}`; const statusKey = `mediaReview.history.${item.status}`; return <li key={`media-${item.revision_id}-${item.generation}`} className="studio-cr-timeline__item"><p className="studio-cr-timeline__title">{t.has(roleKey) ? t(roleKey as never) : item.media_role} · {t.has(statusKey) ? t(statusKey as never) : item.status}</p><p className="studio-cr-timeline__meta">{[item.submitted_by?.display_name ? t('uploadedBy', { name: item.submitted_by.display_name }) : null, item.submitted_at ? formatSessionDate(item.submitted_at, locale) : null].filter(Boolean).join(' · ')}{item.self_approval ? ` · ${t('mediaReview.selfApprovalHistory')}` : ''}</p>{item.reviewed_at || item.reviewed_by?.display_name ? <p className="studio-cr-timeline__meta">{[item.reviewed_by?.display_name, item.reviewed_at ? formatSessionDate(item.reviewed_at, locale) : null].filter(Boolean).join(' · ')}</p> : null}{item.rejection_reason ? <p className="studio-cr-timeline__body">{item.rejection_reason}</p> : null}</li>; })}</ol> : null}
         </div>
       ) : null}
     </section>

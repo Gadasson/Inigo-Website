@@ -1099,6 +1099,7 @@ export default function GuidedSessionEditor({ sessionId }: Props) {
           onSlotDeferredSelectionChange={updatePendingMediaSelection}
           onSubmitDeferredSelection={registerDeferredSubmitter}
           onRequestReview={() => setReviewOpen(true)}
+          onNavigateMedia={() => setActiveSection('media')}
           allowOffsetEdit={canEditLiveMetadata && liveEditMode}
           cancelSelectionVersion={cancelSelectionVersion}
           onOffsetChange={(mediaKind, seconds) => setForm((prev) => prev ? { ...prev, [mediaKind === 'audio' ? 'practiceStartAudioSeconds' : 'practiceStartVideoSeconds']: seconds } : prev)}

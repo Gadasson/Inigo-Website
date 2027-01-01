@@ -40,6 +40,8 @@ export type ContentReviewPermittedActions = {
   request_changes: boolean;
   reject: boolean;
   add_note: boolean;
+  approve_media_replacement?: boolean;
+  reject_media_replacement?: boolean;
 };
 
 export type ContentReviewPermissions = ContentReviewPerms & {
@@ -130,7 +132,25 @@ export type ContentReviewQueueItem = {
   practice_flow: ContentReviewQueuePracticeFlow;
   readiness: ContentReviewQueueReadiness;
   editorial: ContentReviewEditorialSummary | null;
+  review_tasks: ContentReviewTaskType[];
+  review_task_type: string | null;
+  media_replacement: ContentReviewMediaReplacementSummary | null;
 };
+
+export type ContentReviewTaskType = 'initial_publication' | 'media_replacement' | 'restoration';
+export type ContentReviewMediaReplacementSummary = {
+  id: number; generation: string; media_role: 'audio' | 'video' | 'thumbnail' | string;
+  status: string; submitted_at: string | null;
+};
+export type ContentReviewMediaReplacement = ContentReviewMediaReplacementSummary & {
+  processing_error: string;
+  submission: { submitted_at: string | null; uploaded_at: string | null; submitted_by: ContentReviewUploadedBy | null };
+  current: ContentReviewReplacementAsset;
+  proposed: ContentReviewReplacementAsset;
+  approval: { eligible: boolean; blocking_reasons: Array<{code: string; message: string}>; self_approval_required: boolean; self_approval: boolean; required_confirmation: string[]; permissions: Record<string, unknown> };
+  reviewed_at: string | null; reviewed_by: ContentReviewUploadedBy | null; rejection_reason: string;
+};
+export type ContentReviewReplacementAsset = { preview_url: string; duration_seconds: number | null; size_bytes: number | null; content_type: string | null; extension: string | null; metadata: Record<string, unknown> };
 
 export type ContentReviewPagination = {
   page: number;
@@ -159,6 +179,7 @@ export type ContentReviewQueueParams = {
   primary_category?: string;
   creator?: string;
   q?: string;
+  task_type?: 'media_replacement' | 'restoration' | 'initial_publication';
   page?: number;
   page_size?: number;
 };
@@ -399,6 +420,7 @@ export type ContentReviewHistoryResponse = {
   session_id: string;
   editorial: ContentReviewEditorialSummary | null;
   history: ContentReviewHistoryEvent[];
+  media_replacements: Array<{revision_id: number; generation: string; media_role: string; status: string; submitted_at: string | null; submitted_by: ContentReviewUploadedBy | null; ready_at: string | null; reviewed_at: string | null; reviewed_by: ContentReviewUploadedBy | null; rejection_reason: string; self_approval: boolean}>;
 };
 
 export type ContentReviewScope = {
@@ -420,6 +442,7 @@ export type ContentReviewSessionDetail = {
   editorial_metadata: ContentReviewEditorialMetadata;
   taxonomy: ContentReviewTaxonomy;
   media: ContentReviewMedia;
+  media_replacement: ContentReviewMediaReplacement | null;
   safety: ContentReviewSafety;
   practice_flow: ContentReviewPracticeFlow;
   publication: ContentReviewPublication;
@@ -497,6 +520,8 @@ function emptyActions(): ContentReviewPermittedActions {
     request_changes: false,
     reject: false,
     add_note: false,
+    approve_media_replacement: false,
+    reject_media_replacement: false,
   };
 }
 
@@ -1000,7 +1025,29 @@ export function parseContentReviewQueueItem(value: unknown): ContentReviewQueueI
       parseContentReviewEditorialSummary(value.editorial),
       value.permitted_actions,
     ),
+    review_tasks: Array.isArray(value.review_tasks) ? value.review_tasks.filter((task): task is ContentReviewTaskType => task === 'initial_publication' || task === 'media_replacement' || task === 'restoration') : [],
+    review_task_type: asString(value.review_task_type),
+    media_replacement: parseMediaReplacementSummary(value.media_replacement),
   };
+}
+
+function parseMediaReplacementSummary(value: unknown): ContentReviewMediaReplacementSummary | null {
+  if (!isRecord(value) || typeof value.id !== 'number') return null;
+  return { id: value.id, generation: asString(value.generation) ?? '', media_role: asString(value.media_role) ?? '', status: asString(value.status) ?? '', submitted_at: asString(value.submitted_at) };
+}
+
+function parseReplacementAsset(value: unknown): ContentReviewReplacementAsset {
+  const row = isRecord(value) ? value : {};
+  return { preview_url: asString(row.preview_url) ?? '', duration_seconds: asNumber(row.duration_seconds), size_bytes: asNumber(row.size_bytes), content_type: asString(row.content_type), extension: asString(row.extension), metadata: isRecord(row.metadata) ? row.metadata : {} };
+}
+
+function parseMediaReplacement(value: unknown): ContentReviewMediaReplacement | null {
+  const summary = parseMediaReplacementSummary(value);
+  if (!summary || !isRecord(value)) return null;
+  const submission = isRecord(value.submission) ? value.submission : {};
+  const approval = isRecord(value.approval) ? value.approval : {};
+  const reasons = Array.isArray(approval.blocking_reasons) ? approval.blocking_reasons.filter(isRecord).map((item) => ({ code: asString(item.code) ?? '', message: asString(item.message) ?? '' })) : [];
+  return { ...summary, processing_error: asString(value.processing_error) ?? '', submission: { submitted_at: asString(submission.submitted_at) ?? summary.submitted_at, uploaded_at: asString(submission.uploaded_at), submitted_by: parseUploadedBy(submission.submitted_by) }, current: parseReplacementAsset(value.current), proposed: parseReplacementAsset(value.proposed), approval: { eligible: approval.eligible === true, blocking_reasons: reasons, self_approval_required: approval.self_approval_required === true, self_approval: approval.self_approval === true, required_confirmation: asStringArray(approval.required_confirmation), permissions: isRecord(approval.permissions) ? approval.permissions : {} }, reviewed_at: asString(value.reviewed_at), reviewed_by: parseUploadedBy(value.reviewed_by), rejection_reason: asString(value.rejection_reason) ?? '' };
 }
 
 async function withToken<T>(
@@ -1025,6 +1072,7 @@ function buildQuery(params: ContentReviewQueueParams): string {
   if (params.primary_category) search.set('primary_category', params.primary_category);
   if (params.creator) search.set('creator', params.creator);
   if (params.q) search.set('q', params.q);
+  if (params.task_type) search.set('task_type', params.task_type);
   if (params.page != null) search.set('page', String(params.page));
   if (params.page_size != null) search.set('page_size', String(params.page_size));
   const query = search.toString();
@@ -1204,6 +1252,36 @@ export async function fetchContentReviewSession(
     const payload = await studioFetch<Record<string, unknown>>(
       `${BASE}/guided-sessions/${id}/`,
       { token: authToken },
+    );
+    return parseContentReviewSessionDetail(payload, id);
+  });
+}
+
+export async function approveContentReviewMediaReplacement(
+  id: number | string,
+  revisionId: number,
+  body: { generation: string; confirm_flow_metadata?: true; confirmed_flow_metadata?: Record<string, unknown> },
+  token: string | null | undefined,
+): Promise<ContentReviewSessionDetail> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/media-replacements/${revisionId}/approve/`,
+      { method: 'POST', token: authToken, body },
+    );
+    return parseContentReviewSessionDetail(payload, id);
+  });
+}
+
+export async function rejectContentReviewMediaReplacement(
+  id: number | string,
+  revisionId: number,
+  body: { generation: string; rejection_reason: string },
+  token: string | null | undefined,
+): Promise<ContentReviewSessionDetail> {
+  return withToken(token, async (authToken) => {
+    const payload = await studioFetch<Record<string, unknown>>(
+      `${BASE}/guided-sessions/${id}/media-replacements/${revisionId}/reject/`,
+      { method: 'POST', token: authToken, body },
     );
     return parseContentReviewSessionDetail(payload, id);
   });
@@ -1395,6 +1473,7 @@ export function parseContentReviewHistoryResponse(
   id: number | string,
 ): ContentReviewHistoryResponse {
   const historyRaw = Array.isArray(payload.history) ? payload.history : [];
+  const mediaRaw = Array.isArray(payload.media_replacements) ? payload.media_replacements : [];
   return {
     id: asNumber(payload.id) ?? Number(id),
     session_id: asString(payload.session_id) ?? String(id),
@@ -1402,6 +1481,7 @@ export function parseContentReviewHistoryResponse(
     history: historyRaw
       .map(parseContentReviewHistoryEvent)
       .filter((event): event is ContentReviewHistoryEvent => event != null),
+    media_replacements: mediaRaw.filter(isRecord).map((row) => ({ revision_id: asNumber(row.revision_id) ?? 0, generation: asString(row.generation) ?? '', media_role: asString(row.media_role) ?? '', status: asString(row.status) ?? '', submitted_at: asString(row.submitted_at), submitted_by: parseUploadedBy(row.submitted_by), ready_at: asString(row.ready_at), reviewed_at: asString(row.reviewed_at), reviewed_by: parseUploadedBy(row.reviewed_by), rejection_reason: asString(row.rejection_reason) ?? '', self_approval: row.self_approval === true })),
   };
 }
 
@@ -1490,6 +1570,7 @@ export function parseContentReviewSessionDetail(
       internal_classification_codes: asStringArray(taxonomy.internal_classification_codes),
     },
     media: parseMedia(payload.media),
+    media_replacement: parseMediaReplacement(payload.media_replacement),
     safety: parseContentReviewSafety(payload.safety),
     practice_flow: parsePracticeFlow(payload.practice_flow),
     publication: parseContentReviewPublication(publication),

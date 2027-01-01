@@ -49,6 +49,7 @@ export type ContentReviewQueueFilterState = {
   creator: string;
   q: string;
   page: number;
+  task_type: '' | 'media_replacement' | 'restoration';
 };
 
 export const DEFAULT_CONTENT_REVIEW_FILTERS: ContentReviewQueueFilterState = {
@@ -59,6 +60,7 @@ export const DEFAULT_CONTENT_REVIEW_FILTERS: ContentReviewQueueFilterState = {
   creator: '',
   q: '',
   page: 1,
+  task_type: '',
 };
 
 export function canAccessContentReviewArea(
@@ -157,7 +159,7 @@ function isLifecycleFilter(value: string | undefined): boolean {
 
 function sharedQueueFields(
   searchParams: URLSearchParams | { get(name: string): string | null },
-): Pick<ContentReviewQueueFilterState, 'language' | 'creator' | 'q' | 'page'> {
+): Pick<ContentReviewQueueFilterState, 'language' | 'creator' | 'q' | 'page' | 'task_type'> {
   const language = searchParams.get('language')?.trim() ?? '';
   const creator = searchParams.get('creator')?.trim() ?? '';
   const q = searchParams.get('q')?.trim() ?? searchParams.get('search')?.trim() ?? '';
@@ -168,6 +170,7 @@ function sharedQueueFields(
     creator,
     q,
     page,
+    task_type: searchParams.get('task_type') === 'media_replacement' || searchParams.get('task_type') === 'restoration' ? searchParams.get('task_type') as 'media_replacement' | 'restoration' : '',
   };
 }
 
@@ -198,6 +201,7 @@ export function parseContentReviewQueueSearchParams(
       editorial_status: '',
       review_status: '',
       ...shared,
+      task_type: shared.task_type,
     };
   }
 
@@ -207,6 +211,7 @@ export function parseContentReviewQueueSearchParams(
       editorial_status: '',
       review_status: reviewStatus ?? '',
       ...shared,
+      task_type: shared.task_type,
     };
   }
 
@@ -224,6 +229,7 @@ export function parseContentReviewQueueSearchParams(
     editorial_status: nextEditorial,
     review_status: '',
     ...shared,
+    task_type: shared.task_type,
   };
 }
 
@@ -238,6 +244,7 @@ export function contentReviewQueueSearchParams(
   if (filters.creator) params.set('creator', filters.creator);
   if (filters.q) params.set('q', filters.q);
   if (filters.page > 1) params.set('page', String(filters.page));
+  if (filters.task_type) params.set('task_type', filters.task_type);
   return params;
 }
 
@@ -255,6 +262,7 @@ export function toContentReviewQueueApiParams(
     language: filters.language || undefined,
     creator: filters.creator || undefined,
     q: filters.q || undefined,
+    task_type: options?.legacy ? undefined : filters.task_type || undefined,
     page: filters.page,
     page_size: CONTENT_REVIEW_PAGE_SIZE,
   };

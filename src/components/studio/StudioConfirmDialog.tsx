@@ -11,6 +11,7 @@ type Props = {
   cancelLabel: string;
   confirmLabel: string;
   confirmBusy?: boolean;
+  confirmDisabled?: boolean;
   confirmBusyLabel?: string;
   dialogClassName?: string;
   onCancel: () => void;
@@ -25,6 +26,7 @@ export default function StudioConfirmDialog({
   cancelLabel,
   confirmLabel,
   confirmBusy = false,
+  confirmDisabled = false,
   confirmBusyLabel,
   dialogClassName,
   onCancel,
@@ -106,7 +108,7 @@ export default function StudioConfirmDialog({
               <button
                 type="button"
                 className="studio-form__submit studio-confirm-dialog__btn"
-                disabled={confirmBusy}
+                disabled={confirmBusy || confirmDisabled}
                 onClick={onConfirm}
               >
                 {confirmBusy && confirmBusyLabel ? confirmBusyLabel : confirmLabel}
@@ -133,7 +135,7 @@ export default function StudioConfirmDialog({
               <button
                 type="button"
                 className="studio-form__submit studio-confirm-dialog__btn"
-                disabled={confirmBusy}
+                disabled={confirmBusy || confirmDisabled}
                 onClick={onConfirm}
               >
                 {confirmBusy && confirmBusyLabel ? confirmBusyLabel : confirmLabel}

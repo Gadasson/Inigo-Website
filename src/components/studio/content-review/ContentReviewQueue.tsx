@@ -171,6 +171,7 @@ export default function ContentReviewQueue() {
     Boolean(filters.q) ||
     Boolean(filters.creator) ||
     Boolean(filters.language) ||
+    Boolean(filters.task_type) ||
     filters.management !== DEFAULT_MANAGEMENT_FILTER;
 
   function selectManagement(management: ManagementFilter) {
@@ -251,6 +252,14 @@ export default function ContentReviewQueue() {
               <option value="">{t('filterLanguageAll')}</option>
               <option value="he">{t('languageHe')}</option>
               <option value="en">{t('languageEn')}</option>
+            </select>
+          </label>
+          <label className="studio-form__field">
+            <span>{t('mediaReview.taskFilter')}</span>
+            <select value={filters.task_type} onChange={(event) => replaceFilters({ ...filters, task_type: event.target.value as ContentReviewQueueFilterState['task_type'], page: 1 })}>
+              <option value="">{t('mediaReview.allTasks')}</option>
+              <option value="media_replacement">{t('mediaReview.replacement')}</option>
+              <option value="restoration">{t('mediaReview.restoration')}</option>
             </select>
           </label>
           <label className="studio-form__field studio-cr-filters__archived">
@@ -382,6 +391,7 @@ export default function ContentReviewQueue() {
                             {t(presentation.primaryKey as never)}
                           </span>
                         </div>
+                        {row.review_tasks.length ? <div className="studio-cr-queue__task-badges">{row.review_tasks.map((task) => <span key={task} className="studio-cr-chip">{t(`mediaReview.tasks.${task}` as never)}{task === 'media_replacement' && row.media_replacement ? ` · ${t(`mediaReview.roles.${row.media_replacement.media_role}` as never)}` : ''}</span>)}</div> : row.review_task_type === 'multiple' ? <span className="studio-cr-chip">{t('mediaReview.multipleTasks')}</span> : null}
                         {presentation.secondaryKey ? (
                           <p className="studio-cr-queue__updated">
                             {t(presentation.secondaryKey as never)}

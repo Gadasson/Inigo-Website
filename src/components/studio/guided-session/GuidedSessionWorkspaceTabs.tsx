@@ -33,6 +33,7 @@ type Props = {
   onSlotDeferredSelectionChange?: (slotId: string, pending: boolean) => void;
   onSubmitDeferredSelection?: (slotId: string, submit: (() => Promise<boolean>) | null) => void;
   onRequestReview?: () => void;
+  onNavigateMedia?: () => void;
   cancelSelectionVersion?: number;
 };
 
@@ -64,6 +65,7 @@ export default function GuidedSessionWorkspaceTabs({
   onSlotDeferredSelectionChange,
   onSubmitDeferredSelection,
   onRequestReview,
+  onNavigateMedia,
   cancelSelectionVersion = 0,
 }: Props) {
   const showMediaPane = activeSection === 'media';
@@ -105,6 +107,8 @@ export default function GuidedSessionWorkspaceTabs({
           submitForApproval={submitForApproval}
           onSessionPublished={onSessionPublished}
           onSessionResubmitted={onSessionResubmitted ?? onSessionPublished}
+          onNavigateMedia={onNavigateMedia}
+          directUploadEnabled={directUploadEnabled}
         />
       ) : null}
     </>

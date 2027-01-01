@@ -43,6 +43,8 @@ type Props = {
   submitForApproval?: boolean;
   onSessionPublished: (session: StudioGuidedSession) => void;
   onSessionResubmitted?: (session: StudioGuidedSession) => void;
+  onNavigateMedia?: () => void;
+  directUploadEnabled?: boolean;
 };
 
 function publicSessionPath(slug: string): string {
@@ -60,6 +62,8 @@ export default function GuidedSessionShareSection({
   submitForApproval = false,
   onSessionPublished,
   onSessionResubmitted,
+  onNavigateMedia,
+  directUploadEnabled = false,
 }: Props) {
   const { getIdToken } = useAuth();
   const t = useTranslations('publish');
@@ -87,6 +91,21 @@ export default function GuidedSessionShareSection({
   const isPreviouslyPublishedOffline = studioSessionPhase(session) === 'offline';
   const { publishable } = readiness;
   const pendingWork = mediaBusy || !publishable;
+  const replacement = session.media_replacement ?? null;
+  const replacementRoleKey = replacement ? `mediaReview.roles.${replacement.media_type}` : '';
+  const legacyReplacement = !directUploadEnabled && replacement?.status === 'ready_for_review';
+  const replacementStatusKey = replacement ? `mediaReview.status.${replacement.status}` : '';
+  const replacementCard = replacement ? (
+    <div className="studio-cr-panel studio-cr-media-publish-status">
+      <h3>{tReview('mediaReview.replacementStatusTitle')}</h3>
+      <p><strong>{tReview.has(replacementRoleKey) ? tReview(replacementRoleKey as never) : replacement.media_type}</strong> · {legacyReplacement ? tReview('mediaReview.legacySubmitted') : tReview.has(replacementStatusKey) ? tReview(replacementStatusKey as never) : replacement.status}</p>
+      {legacyReplacement ? <p>{tReview('mediaReview.legacyApprovalUnavailable')}</p> : null}
+      {replacement.created_at ? <p>{tReview('mediaReview.submittedAt')}: {formatPublishAvailableAt(new Date(replacement.created_at), locale)}</p> : null}
+      {replacement.rejection_reason ? <p className="studio-cr-media-review__feedback">{tReview('mediaReview.feedback')} {replacement.rejection_reason}</p> : null}
+      {isPreviouslyPublishedOffline ? <p>{tReview('mediaReview.staysOffline')}</p> : null}
+      <button type="button" className="creator-workspace__published-btn" onClick={onNavigateMedia}>{tReview('mediaReview.openMedia')}</button>
+    </div>
+  ) : null;
 
   const slug = publishedSlug ?? sessionSlug;
   const publicPath = slug ? publicSessionPath(slug) : null;
@@ -207,6 +226,7 @@ export default function GuidedSessionShareSection({
         <div className="creator-workspace__published" role="status">
           <p className="creator-workspace__published-title">{t('publishedHeading')}</p>
           <p className="creator-workspace__published-text">{t('publishedText')}</p>
+          {replacementCard}
 
           {publicPath ? (
             <div className="creator-workspace__published-actions">
@@ -251,6 +271,7 @@ export default function GuidedSessionShareSection({
         </h2>
         <div className="creator-workspace__published creator-workspace__published--offline" role="status">
           <p className="creator-workspace__published-text">{t('offlineBody')}</p>
+          {replacementCard}
           <div className="creator-workspace__published-actions">
             <Link href="/studio?tab=sessions" className="creator-workspace__published-btn">
               {t('backToSessions')}
