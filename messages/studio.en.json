@@ -2359,6 +2359,8 @@
       "submittedAt": "Submitted",
       "feedback": "Reviewer feedback:",
       "blocked": "Approval is blocked:",
+      "refreshPermissions": "Refresh review permissions",
+      "refreshing": "Refreshing…",
       "live": "available to the public",
       "notLive": "not currently available to the public",
       "currentAvailability": "Current availability: {state}.",

@@ -450,6 +450,26 @@ export type ContentReviewSessionDetail = {
   review_scope: ContentReviewScope;
 };
 
+export function canApproveContentReviewMediaReplacement(
+  detail: Pick<ContentReviewSessionDetail, 'permissions' | 'media_replacement'>,
+): boolean {
+  return (
+    detail.permissions.permitted_actions.approve_media_replacement === true &&
+    detail.media_replacement?.approval.eligible === true
+  );
+}
+
+export function mergeContentReviewMediaReplacementRefresh(
+  current: ContentReviewSessionDetail,
+  refreshed: ContentReviewSessionDetail,
+): ContentReviewSessionDetail {
+  return {
+    ...current,
+    permissions: refreshed.permissions,
+    media_replacement: refreshed.media_replacement,
+  };
+}
+
 export type ContentReviewReadinessResponse = {
   id: number;
   session_id: string;

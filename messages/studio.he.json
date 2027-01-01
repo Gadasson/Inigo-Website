@@ -2359,6 +2359,8 @@
       "submittedAt": "מועד ההגשה",
       "feedback": "משוב הבודק/ת:",
       "blocked": "לא ניתן לאשר כרגע:",
+      "refreshPermissions": "רענון הרשאות הבדיקה",
+      "refreshing": "מרענן…",
       "live": "זמין לציבור",
       "notLive": "אינו זמין כרגע לציבור",
       "currentAvailability": "זמינות נוכחית: {state}.",

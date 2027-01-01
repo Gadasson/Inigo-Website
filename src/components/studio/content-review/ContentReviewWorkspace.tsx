@@ -24,6 +24,7 @@ import {
   approveContentReviewSession,
   fetchContentReviewHistory,
   fetchContentReviewSession,
+  mergeContentReviewMediaReplacementRefresh,
   overlayEditorialPermittedActions,
   parseContentReviewApiFailure,
   publishContentReviewSession,
@@ -513,6 +514,15 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
       setConfirmed(false);
       setPublicationStatePending(false);
       setHistoryReloadKey((value) => value + 1);
+    },
+    [],
+  );
+
+  const applyMediaReplacementRefresh = useCallback(
+    (payload: ContentReviewSessionDetail) => {
+      setDetail((current) =>
+        current ? mergeContentReviewMediaReplacementRefresh(current, payload) : current,
+      );
     },
     [],
   );
@@ -1216,7 +1226,7 @@ export default function ContentReviewWorkspace({ sessionId }: Props) {
         </nav>
 
         {mediaReplacementNotice ? <p className="studio-form__success" role="status">{mediaReplacementNotice}</p> : null}
-        <ContentReviewMediaReplacementPanel detail={detail} onUpdated={applyLifecycleDetail} onNotice={setMediaReplacementNotice} />
+        <ContentReviewMediaReplacementPanel detail={detail} onUpdated={applyLifecycleDetail} onReviewRefreshed={applyMediaReplacementRefresh} onNotice={setMediaReplacementNotice} />
 
         <div className="studio-cr-workspace__layout">
           {/* Media stays mounted across steps so playback is not reset. */}

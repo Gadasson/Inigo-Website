@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import StudioConfirmDialog from '@/components/studio/StudioConfirmDialog';
 import {
   approveContentReviewMediaReplacement,
+  canApproveContentReviewMediaReplacement,
   fetchContentReviewSession,
   parseContentReviewApiFailure,
   rejectContentReviewMediaReplacement,
@@ -18,6 +19,7 @@ import { formatSessionDate } from '@/lib/studio/formatSessionDate';
 type Props = {
   detail: ContentReviewSessionDetail;
   onUpdated: (detail: ContentReviewSessionDetail) => void;
+  onReviewRefreshed: (detail: ContentReviewSessionDetail) => void;
   onNotice: (message: string) => void;
 };
 
@@ -33,7 +35,7 @@ function fileSize(value: number | null, locale: string): string | null {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(amount)} ${units[unit]}`;
 }
 
-export default function ContentReviewMediaReplacementPanel({ detail, onUpdated, onNotice }: Props) {
+export default function ContentReviewMediaReplacementPanel({ detail, onUpdated, onReviewRefreshed, onNotice }: Props) {
   const t = useTranslations('contentReview');
   const locale = useLocale();
   const { getIdToken } = useAuth();
@@ -46,24 +48,31 @@ export default function ContentReviewMediaReplacementPanel({ detail, onUpdated, 
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<'current' | 'proposed' | null>(null);
   const [previewError, setPreviewError] = useState(false);
+  const [refreshingReview, setRefreshingReview] = useState(false);
 
   if (!replacement || detail.review_scope.kind !== 'media_replacement') return null;
   const activeReplacement = replacement;
 
   const needsFlow = replacement.approval.required_confirmation.includes('flow_metadata');
-  const canApprove =
-    detail.permissions.permitted_actions.approve_media_replacement === true &&
-    replacement.approval.eligible;
+  const canApprove = canApproveContentReviewMediaReplacement(detail);
+  const canRefreshApproval =
+    !canApprove &&
+    (replacement.approval.self_approval_required ||
+      replacement.approval.blocking_reasons.some((item) => item.code === 'self_approval_permission_required'));
   const canReject = detail.permissions.permitted_actions.reject_media_replacement === true;
   const translate = (key: string, fallback = key) => (t.has(key) ? t(key as never) : fallback);
 
   async function refreshReview() {
+    if (refreshingReview) return;
+    setRefreshingReview(true);
     try {
       const token = await getIdToken();
-      onUpdated(await fetchContentReviewSession(detail.id, token));
+      onReviewRefreshed(await fetchContentReviewSession(detail.id, token));
       setPreviewError(false);
     } catch (err) {
       setError(parseContentReviewApiFailure(err).detail);
+    } finally {
+      setRefreshingReview(false);
     }
   }
 
@@ -195,7 +204,8 @@ export default function ContentReviewMediaReplacementPanel({ detail, onUpdated, 
         </div>
         {replacement.processing_error ? <p className="studio-form__error">{replacement.processing_error}</p> : null}
         {replacement.rejection_reason ? <p className="studio-cr-media-review__feedback"><strong>{t('mediaReview.feedback')}</strong> {replacement.rejection_reason}</p> : null}
-        {replacement.approval.blocking_reasons.length ? <div className="studio-form__error"><strong>{t('mediaReview.blocked')}</strong><ul>{replacement.approval.blocking_reasons.map((item) => <li key={item.code}>{translate(`mediaReview.blockers.${item.code}`, item.message)}</li>)}</ul></div> : null}
+        {replacement.approval.blocking_reasons.length ? <div className="studio-form__error"><strong>{t('mediaReview.blocked')}</strong><ul>{replacement.approval.blocking_reasons.map((item) => <li key={item.code}>{translate(`mediaReview.blockers.${item.code}`, item.message)}</li>)}</ul>{canRefreshApproval ? <button type="button" className="studio-confirm-dialog__btn studio-confirm-dialog__btn--secondary" disabled={refreshingReview || busy} onClick={() => void refreshReview()}>{refreshingReview ? t('mediaReview.refreshing') : t('mediaReview.refreshPermissions')}</button> : null}</div> : null}
+        {!replacement.approval.blocking_reasons.length && canRefreshApproval ? <div className="studio-cr-media-review__actions"><button type="button" className="studio-confirm-dialog__btn studio-confirm-dialog__btn--secondary" disabled={refreshingReview || busy} onClick={() => void refreshReview()}>{refreshingReview ? t('mediaReview.refreshing') : t('mediaReview.refreshPermissions')}</button></div> : null}
         {message ? <p className="studio-form__success" role="status">{message}</p> : null}
         {error ? <p className="studio-form__error" role="alert">{error}</p> : null}
         <div className="studio-cr-media-review__actions">

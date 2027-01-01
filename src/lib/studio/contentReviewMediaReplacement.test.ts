@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   approveContentReviewMediaReplacement,
+  canApproveContentReviewMediaReplacement,
+  mergeContentReviewMediaReplacementRefresh,
   parseContentReviewHistoryResponse,
   parseContentReviewQueueItem,
   parseContentReviewSessionDetail,
@@ -46,6 +48,58 @@ describe('media replacement review contract', () => {
     assert.equal(blocked?.blocking_reasons[0]?.code, 'self_approval_permission_required');
   });
 
+  it('refreshes stale self-approval permissions and opens confirmation only for the current authorized response', () => {
+    const response = (authorized: boolean) => parseContentReviewSessionDetail({
+      id: 29,
+      review_status: 'ready_for_review',
+      permissions: {
+        can_review: true,
+        can_confirm_safety: true,
+        permitted_actions: {
+          approve_media_replacement: authorized,
+          reject_media_replacement: true,
+        },
+      },
+      review_scope: { kind: 'media_replacement' },
+      media_replacement: {
+        id: 44,
+        generation: 'revision-generation-9',
+        media_role: 'video',
+        status: 'ready_for_review',
+        approval: authorized
+          ? { eligible: true, blocking_reasons: [], self_approval_required: true, self_approval: true, required_confirmation: ['flow_metadata'] }
+          : { eligible: false, blocking_reasons: [{ code: 'self_approval_permission_required', message: 'Self-approval permission required.' }], self_approval_required: true, self_approval: false, required_confirmation: ['flow_metadata'] },
+      },
+      practice_flow: { flow_curation_state: 'approved', flow_eligible: true, flow_roles: ['peak'], energy_direction: 'building', intensity: 'moderate' },
+    }, 29);
+
+    const detailBeforeGrant = response(false);
+    assert.equal(detailBeforeGrant.review_status, 'ready_for_review');
+    assert.equal(detailBeforeGrant.permissions.permitted_actions.approve_media_replacement, false);
+    assert.equal(detailBeforeGrant.media_replacement?.approval.blocking_reasons[0]?.code, 'self_approval_permission_required');
+    assert.equal(canApproveContentReviewMediaReplacement(detailBeforeGrant), false);
+
+    // This is the fresh GET detail payload after Django grants self-approval.
+    const refreshedDetail = response(true);
+    assert.equal(refreshedDetail.media_replacement?.approval.eligible, true);
+    assert.equal(refreshedDetail.media_replacement?.approval.self_approval_required, true);
+    assert.equal(refreshedDetail.media_replacement?.approval.self_approval, true);
+    assert.deepEqual(refreshedDetail.media_replacement?.approval.required_confirmation, ['flow_metadata']);
+    assert.equal(refreshedDetail.permissions.permitted_actions.approve_media_replacement, true);
+    assert.equal(canApproveContentReviewMediaReplacement(refreshedDetail), true);
+
+    const detailWithLocalWork = {
+      ...detailBeforeGrant,
+      creator_metadata: { ...detailBeforeGrant.creator_metadata, title: 'Locally edited title' },
+      practice_flow: { ...detailBeforeGrant.practice_flow, intensity: 'high' },
+    };
+    const permissionRefresh = mergeContentReviewMediaReplacementRefresh(detailWithLocalWork, refreshedDetail);
+    assert.equal(permissionRefresh.permissions.permitted_actions.approve_media_replacement, true);
+    assert.equal(permissionRefresh.media_replacement?.approval.eligible, true);
+    assert.equal(permissionRefresh.creator_metadata.title, 'Locally edited title');
+    assert.equal(permissionRefresh.practice_flow.intensity, 'high');
+  });
+
   it('uses the exact review route and requires explicit flow snapshot confirmation', async () => {
     const originalFetch = globalThis.fetch;
     let requestedUrl = '';
@@ -80,12 +134,17 @@ describe('media replacement review contract', () => {
 
   it('keeps review permissions, signed previews lazy, and restoration separate from media approval', () => {
     const panel = readFileSync(join(process.cwd(), 'src/components/studio/content-review/ContentReviewMediaReplacementPanel.tsx'), 'utf8');
-    assert.match(panel, /replacement\.approval\.eligible/);
+    assert.match(panel, /canApproveContentReviewMediaReplacement\(detail\)/);
     assert.match(panel, /replacement\.approval\.self_approval \? <p/);
     assert.doesNotMatch(panel, /submitterIsCreator|creator\.user_id/);
     const historyPanel = readFileSync(join(process.cwd(), 'src/components/studio/content-review/ContentReviewHistoryPanel.tsx'), 'utf8');
     assert.match(historyPanel, /item\.self_approval \?/);
-    assert.match(panel, /approve_media_replacement/);
+    const api = readFileSync(join(process.cwd(), 'src/lib/api/studioContentReview.ts'), 'utf8');
+    assert.match(api, /approve_media_replacement === true/);
+    assert.match(api, /media_replacement\?\.approval\.eligible === true/);
+    assert.match(panel, /refreshPermissions/);
+    assert.match(panel, /self_approval_permission_required/);
+    assert.match(panel, /setDialog\('approve'\)/);
     assert.match(panel, /preload="none"/);
     assert.match(panel, /confirm_flow_metadata: true/);
     assert.match(panel, /stale_generation/);
@@ -96,6 +155,7 @@ describe('media replacement review contract', () => {
     assert.doesNotMatch(panel, /window\.(confirm|alert)/);
     const workspace = readFileSync(join(process.cwd(), 'src/components/studio/content-review/ContentReviewWorkspace.tsx'), 'utf8');
     assert.match(workspace, /ContentReviewMediaReplacementPanel/);
+    assert.match(workspace, /onReviewRefreshed=\{applyMediaReplacementRefresh\}/);
     assert.match(workspace, /restoreContentReviewSession/);
     const creatorPublish = readFileSync(join(process.cwd(), 'src/components/studio/guided-session/GuidedSessionShareSection.tsx'), 'utf8');
     assert.match(creatorPublish, /session\.media_replacement/);
@@ -113,6 +173,8 @@ describe('media replacement review contract', () => {
     assert.equal(he.contentReview.mediaReview.approved, 'החלפת המדיה אושרה בהצלחה');
     assert.equal(he.contentReview.mediaReview.stillOffline, 'התרגול עדיין אינו באוויר.');
     assert.equal(he.contentReview.mediaReview.selfApprovalNotice, 'אתה מאשר החלפת מדיה שהגשת בעצמך. האישור יתועד בהיסטוריית הטיפול.');
+    assert.equal(he.contentReview.mediaReview.refreshPermissions, 'רענון הרשאות הבדיקה');
+    assert.equal(en.contentReview.mediaReview.refreshPermissions, 'Refresh review permissions');
     assert.equal(en.contentReview.mediaReview.confirmFlow.includes('explicitly confirm'), true);
   });
 });
