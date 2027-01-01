@@ -31,6 +31,17 @@ export type ReplacementActivity =
   | 'cancelled'
   | 'promoted';
 
+/** Only render a separate proposed-media card when it has user-visible state. */
+export function hasReplacementProposalContent(options: {
+  selected: boolean;
+  activity: ReplacementActivity;
+  uploading: boolean;
+  recovering: boolean;
+  feedback: string | null;
+}): boolean {
+  return options.selected || options.activity !== 'idle' || options.uploading || options.recovering || Boolean(options.feedback);
+}
+
 export type LivePrimaryMediaType = 'audio' | 'thumbnail' | 'video';
 
 export function shouldPollMediaReplacement(

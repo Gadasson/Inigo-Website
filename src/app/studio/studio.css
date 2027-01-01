@@ -2806,8 +2806,9 @@
   background: rgba(255, 255, 255, 0.55);
 }
 
-/* Beat the Studio-wide section reset for the cover section card. */
-.studio-root section.creator-workspace__replacement-current {
+/* Beat the Studio-wide section reset for both published media cards. */
+.studio-root section.creator-workspace__replacement-current,
+.studio-root section.creator-workspace__replacement-proposal {
   padding: 0.875rem;
   text-align: start;
 }
@@ -2842,6 +2843,19 @@
   justify-content: space-between;
   gap: 0.75rem;
   margin-bottom: 0.75rem;
+}
+
+.creator-workspace__replacement-current-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.creator-workspace__replacement-offset {
+  margin-top: 0.875rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid rgba(20, 28, 36, 0.1);
 }
 
 .creator-workspace__replacement-live--offline {

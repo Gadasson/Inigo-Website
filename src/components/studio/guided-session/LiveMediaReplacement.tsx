@@ -27,6 +27,7 @@ import {
   canRetryFailedReplacement,
   canStartNewReplacement,
   creatorSafeReplacementError,
+  hasReplacementProposalContent,
   livePrimaryMediaType,
   ReplacementFlowError,
   replacementActivity,
@@ -371,6 +372,20 @@ export default function LiveMediaReplacement({ session, directUploadEnabled = fa
   const coverActivity = replacementActivity(coverReplacement, 'thumbnail');
   const coverPreview = guidedSessionCoverPreviewUrl(session);
   const currentMediaBadge = offlinePublished ? t('publishedOfflineBadge') : t('liveBadge');
+  const showPrimaryProposal = hasReplacementProposalContent({
+    selected: selectedPrimary !== null,
+    activity: displayActivity === 'uploading' ? 'idle' : displayActivity,
+    uploading,
+    recovering: busy !== null || confirmDiscard,
+    feedback: message,
+  });
+  const showCoverProposal = hasReplacementProposalContent({
+    selected: selectedCover !== null,
+    activity: coverActivity,
+    uploading: coverUploading,
+    recovering: coverBusy !== null || coverConfirmDiscard,
+    feedback: coverMessage,
+  });
   return (
     <div className="creator-workspace__replacement">
       {directUploadEnabled ? (
@@ -380,7 +395,14 @@ export default function LiveMediaReplacement({ session, directUploadEnabled = fa
             <span className={`creator-workspace__replacement-live${offlinePublished ? ' creator-workspace__replacement-live--offline' : ''}`}>{currentMediaBadge}</span>
           </div>
           {coverPreview ? <Image className="creator-workspace__media-cover" src={coverPreview} alt={t('currentCover')} width={640} height={360} unoptimized /> : null}
-          <div className="creator-workspace__replacement-proposal" role="status">
+          <div className="creator-workspace__replacement-current-actions">
+            {allowOffsetEdit && !selectedCover && !coverUploading && (!coverReplacement || canStartNewReplacement(coverReplacement)) && (!replacement || replacement.media_type === 'thumbnail') ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--primary" onClick={() => coverInputRef.current?.click()}>{t('replaceCover')}</button> : null}
+          </div>
+          <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden onChange={(event) => void onCoverFile(event.target.files?.[0])} />
+        </section>
+      ) : null}
+      {showCoverProposal ? (
+        <section className="creator-workspace__replacement-proposal" aria-label={t('proposedCover')} role="status">
             {selectedCover ? (
               <div className="creator-workspace__replacement-local-preview">
                 <p className="creator-workspace__replacement-title">{t('proposedCover')}</p>
@@ -404,13 +426,10 @@ export default function LiveMediaReplacement({ session, directUploadEnabled = fa
             <div className="creator-workspace__media-recovery">
               {coverUploading ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" onClick={() => uploadAbortRef.current?.abort()}>{t('cancelUpload')}</button> : null}
               {allowOffsetEdit && !coverUploading && canContinueReservedUpload(coverReplacement) ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--primary" onClick={() => coverInputRef.current?.click()}>{t('continueUpload')}</button> : null}
-              {allowOffsetEdit && !selectedCover && !coverUploading && (!coverReplacement || canStartNewReplacement(coverReplacement)) && (!replacement || replacement.media_type === 'thumbnail') ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--primary" onClick={() => coverInputRef.current?.click()}>{t('replaceCover')}</button> : null}
               {allowOffsetEdit && !coverUploading && canRetryFailedReplacement(coverReplacement, 'thumbnail') ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--primary" disabled={coverBusy != null} onClick={() => void onCoverAction('retry')}>{coverBusy === 'retry' ? t('retrying') : t('retry')}</button> : null}
               {allowOffsetEdit && !coverUploading && canDiscardReplacement(coverReplacement) && !coverConfirmDiscard ? <button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" disabled={coverBusy != null} onClick={() => setCoverConfirmDiscard(true)}>{t('discard')}</button> : null}
             </div>
             {allowOffsetEdit && coverConfirmDiscard ? <div className="creator-workspace__replacement-confirm"><p>{t('discardConfirm')}</p><p className="creator-workspace__media-optimize-note">{t('discardNote')}</p><div className="creator-workspace__media-recovery"><button type="button" className="creator-workspace__media-btn" disabled={coverBusy != null} onClick={() => void onCoverAction('discard')}>{coverBusy === 'discard' ? t('discarding') : t('discard')}</button><button type="button" className="creator-workspace__media-btn creator-workspace__media-btn--ghost" disabled={coverBusy != null} onClick={() => setCoverConfirmDiscard(false)}>{t('keep')}</button></div></div> : null}
-            <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden onChange={(event) => void onCoverFile(event.target.files?.[0])} />
-          </div>
         </section>
       ) : null}
       {mediaType ? <article className="creator-workspace__replacement-current">
@@ -443,21 +462,44 @@ export default function LiveMediaReplacement({ session, directUploadEnabled = fa
             {tm('audioUnsupported')}
           </audio>
         ) : null}
+        <div className="creator-workspace__replacement-current-actions">
+          {showReplace && !selectedPrimary ? (
+            <button
+              type="button"
+              className={`creator-workspace__media-btn${showRetry ? ' creator-workspace__media-btn--ghost' : ' creator-workspace__media-btn--primary'}`}
+              onClick={onPickFile}
+              disabled={uploading || busy != null}
+            >
+              {mediaType === 'video' ? t('replaceVideo') : t('replaceAudio')}
+            </button>
+          ) : null}
+        </div>
         {currentUrl ? (
-          <PracticeStartOffsetField
-            key={`${mediaType}-${allowOffsetEdit ? 'editing' : 'readonly'}-${session[mediaType === 'audio' ? 'practice_start_audio_seconds' : 'practice_start_video_seconds'] ?? 'empty'}`}
-            session={session}
-            mediaKind={mediaType as 'audio' | 'video'}
-            mediaRef={playbackRef}
-            disabled={!allowOffsetEdit}
-            deferPersistence={allowOffsetEdit}
-            onDeferredChange={(seconds) => { if (mediaType === 'audio' || mediaType === 'video') onOffsetChange?.(mediaType, seconds); }}
-            onSessionUpdated={onSessionUpdated}
-          />
+          <div className="creator-workspace__replacement-offset">
+            <PracticeStartOffsetField
+              key={`${mediaType}-${allowOffsetEdit ? 'editing' : 'readonly'}-${session[mediaType === 'audio' ? 'practice_start_audio_seconds' : 'practice_start_video_seconds'] ?? 'empty'}`}
+              session={session}
+              mediaKind={mediaType as 'audio' | 'video'}
+              mediaRef={playbackRef}
+              disabled={!allowOffsetEdit}
+              deferPersistence={allowOffsetEdit}
+              onDeferredChange={(seconds) => { if (mediaType === 'audio' || mediaType === 'video') onOffsetChange?.(mediaType, seconds); }}
+              onSessionUpdated={onSessionUpdated}
+            />
+          </div>
         ) : null}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={accept}
+          hidden
+          onChange={(event) => {
+            void onFile(event.target.files?.[0]);
+          }}
+        />
       </article> : null}
 
-      {mediaType ? <div className="creator-workspace__replacement-proposal" role="status">
+      {showPrimaryProposal ? <section className="creator-workspace__replacement-proposal" aria-label={mediaType === 'video' ? t('proposedVideo') : t('proposedAudio')} role="status">
         {selectedPrimary ? (
           <div className="creator-workspace__replacement-local-preview">
             <p className="creator-workspace__replacement-title">{mediaType === 'video' ? t('proposedVideo') : t('proposedAudio')}</p>
@@ -556,20 +598,6 @@ export default function LiveMediaReplacement({ session, directUploadEnabled = fa
               {t('continueUpload')}
             </button>
           ) : null}
-          {showReplace && !selectedPrimary ? (
-            <button
-              type="button"
-              className={`creator-workspace__media-btn${
-                showRetry
-                  ? ' creator-workspace__media-btn--ghost'
-                  : ' creator-workspace__media-btn--primary'
-              }`}
-              onClick={onPickFile}
-              disabled={uploading || busy != null}
-            >
-              {mediaType === 'video' ? t('replaceVideo') : t('replaceAudio')}
-            </button>
-          ) : null}
           {showRetry ? (
             <button
               type="button"
@@ -617,16 +645,7 @@ export default function LiveMediaReplacement({ session, directUploadEnabled = fa
           </div>
         ) : null}
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept={accept}
-          hidden
-          onChange={(event) => {
-            void onFile(event.target.files?.[0]);
-          }}
-        />
-      </div> : null}
+      </section> : null}
     </div>
   );
 }

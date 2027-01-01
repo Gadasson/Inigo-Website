@@ -8,6 +8,7 @@ import { liveEditReviewEntries, publishedEditKind } from '@/lib/studio/liveEditR
 import { createDefaultGuidedSessionForm } from '@/lib/studio/guidedSessionEditorForm';
 import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
 import { studioEditorCapabilities } from '@/lib/studio/guidedSessionCapabilities';
+import { hasReplacementProposalContent } from '@/lib/studio/mediaReplacement';
 
 describe('deferred published replacement selection', () => {
   it('creates and releases a local preview without invoking a network operation', () => {
@@ -59,11 +60,41 @@ describe('deferred published replacement selection', () => {
     assert.match(replacement, /allowOffsetEdit && !selectedCover/);
     assert.match(replacement, /setSelectedPrimary\(null\)/);
     assert.match(slot, /setDeferredCoverFile\(null\)[\s\S]*revokeLocalObjectUrl\(\)/);
-    assert.match(css, /\.studio-root section\.creator-workspace__replacement-current\s*\{\s*padding:\s*0\.875rem/);
+    assert.match(css, /\.studio-root section\.creator-workspace__replacement-current,\s*\.studio-root section\.creator-workspace__replacement-proposal\s*\{\s*padding:\s*0\.875rem/);
   });
 });
 
 describe('published edit review', () => {
+  it('renders proposed-media cards only for selection or active replacement state', () => {
+    const idle = { selected: false, activity: 'idle' as const, uploading: false, recovering: false, feedback: null };
+    assert.equal(hasReplacementProposalContent(idle), false);
+    assert.equal(hasReplacementProposalContent({ ...idle, selected: true }), true);
+    assert.equal(hasReplacementProposalContent({ ...idle, activity: 'awaiting_upload' }), true);
+    assert.equal(hasReplacementProposalContent({ ...idle, activity: 'awaiting_review' }), true);
+    assert.equal(hasReplacementProposalContent({ ...idle, activity: 'failed' }), true);
+    assert.equal(hasReplacementProposalContent({ ...idle, activity: 'rejected', feedback: 'Reviewer note' }), true);
+    assert.equal(hasReplacementProposalContent({ ...idle, recovering: true }), true);
+
+    const source = readFileSync('src/components/studio/guided-session/LiveMediaReplacement.tsx', 'utf8');
+    assert.match(source, /\{showPrimaryProposal \? <section className="creator-workspace__replacement-proposal"/);
+    assert.match(source, /\{showCoverProposal \? \(/);
+    const primaryCard = source.indexOf('{mediaType ? <article className="creator-workspace__replacement-current"');
+    const currentAction = source.indexOf('showReplace && !selectedPrimary', primaryCard);
+    const offsetControls = source.indexOf('creator-workspace__replacement-offset', primaryCard);
+    const currentCardEnd = source.indexOf('</article> : null}', primaryCard);
+    assert.ok(primaryCard >= 0 && currentAction > primaryCard && currentAction < currentCardEnd);
+    assert.ok(offsetControls > currentAction && offsetControls < currentCardEnd);
+    const coverCurrentAction = source.indexOf("t('replaceCover')");
+    const coverProposal = source.indexOf('{showCoverProposal ? (');
+    assert.ok(coverCurrentAction >= 0 && coverProposal > coverCurrentAction);
+    assert.match(source, /setSelectedPrimary\(null\)[\s\S]*cancelSelection/);
+    assert.match(source, /setSelectedCover\(null\)[\s\S]*cancelSelection/);
+    assert.match(source, /coverActivity === 'awaiting_review'/);
+    assert.match(source, /coverActivity === 'rejected'/);
+    assert.match(source, /coverActivity === 'cancelled'/);
+    assert.match(source, /displayActivity === 'rejected'/);
+  });
+
   it('enables explicit editing for previously published offline sessions while keeping draft autosave disabled', () => {
     const session = { status: 'available', is_available: false, published_at: '2026-12-10T00:00:00Z' };
     assert.equal(studioSessionPhase(session), 'offline');
