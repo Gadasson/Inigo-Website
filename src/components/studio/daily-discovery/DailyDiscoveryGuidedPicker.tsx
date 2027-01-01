@@ -33,7 +33,7 @@ export default function DailyDiscoveryGuidedPicker({
 
   useEffect(() => {
     if (disabled) return;
-    let cancelled = false;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void (async () => {
         setLoading(true);
@@ -43,17 +43,18 @@ export default function DailyDiscoveryGuidedPicker({
           const response = await fetchDailyDiscoveryGuidedOptions(
             { language, q: query, limit: 50 },
             token,
+            controller.signal,
           );
-          if (!cancelled) setResults(response.results);
+          if (!controller.signal.aborted) setResults(response.results);
         } catch (err) {
-          if (!cancelled) setError(parseDailyDiscoveryApiFailure(err).detail);
+          if (!controller.signal.aborted) setError(parseDailyDiscoveryApiFailure(err).detail);
         } finally {
-          if (!cancelled) setLoading(false);
+          if (!controller.signal.aborted) setLoading(false);
         }
       })();
     }, 300);
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
   }, [query, language, disabled, getIdToken]);
@@ -83,13 +84,14 @@ export default function DailyDiscoveryGuidedPicker({
             <li key={row.session_id}>
               <button
                 type="button"
+                aria-pressed={selected}
                 className={`studio-dd-guided-picker__item${
                   selected ? ' studio-dd-guided-picker__item--selected' : ''
                 }`}
                 disabled={disabled || !row.is_playable}
                 onClick={() => onSelect(row)}
               >
-                <span className="studio-dd-guided-picker__title">{row.title || row.session_id}</span>
+                <span className="studio-dd-guided-picker__title" dir="auto">{row.title || row.session_id}</span>
                 <span className="studio-dd-guided-picker__meta">
                   {row.duration_seconds != null
                     ? formatDurationClock(row.duration_seconds)

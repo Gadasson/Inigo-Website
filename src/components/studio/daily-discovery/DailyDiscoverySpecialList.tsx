@@ -16,7 +16,7 @@ import {
   type BilingualSpecialRow,
   type LanguageContentStatus,
 } from '@/lib/studio/dailyDiscoveryEditor';
-import { DAILY_DISCOVERY_HREF, DAILY_DISCOVERY_SPECIAL_HREF } from '@/lib/studio/studioAreas';
+import DailyDiscoveryNav from './DailyDiscoveryNav';
 
 function contentStatusBadgeClass(status: LanguageContentStatus): string {
   if (status === 'published' || status === 'publishedAndDraft') {
@@ -85,18 +85,7 @@ export default function DailyDiscoverySpecialList() {
   return (
     <main className="studio-workspace">
       <div className="studio-workspace__container studio-dd-page">
-        <nav className="studio-dd-nav" aria-label={t('areaNavLabel')}>
-          <Link href={DAILY_DISCOVERY_HREF} className="studio-dd-nav__link">
-            {t('navAnnual')}
-          </Link>
-          <Link
-            href={DAILY_DISCOVERY_SPECIAL_HREF}
-            className="studio-dd-nav__link studio-dd-nav__link--active"
-            aria-current="page"
-          >
-            {t('navSpecial')}
-          </Link>
-        </nav>
+        <DailyDiscoveryNav active="navSpecial" />
 
         <header className="studio-dd-page-header">
           <div className="studio-dd-page-header__copy">

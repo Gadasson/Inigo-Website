@@ -41,6 +41,7 @@ export type StudioAreaDefinition = {
 
 export const DAILY_DISCOVERY_HREF = '/studio/daily-discovery';
 export const DAILY_DISCOVERY_SPECIAL_HREF = '/studio/daily-discovery/special';
+export const DAILY_DISCOVERY_LIBRARY_HREF = '/studio/daily-discovery/library';
 export const DAILY_QUOTES_HREF = '/studio/daily-quotes';
 export const DAILY_QUOTES_NEW_HREF = '/studio/daily-quotes/new';
 export const CONTENT_REVIEW_HREF = '/studio/content-review';

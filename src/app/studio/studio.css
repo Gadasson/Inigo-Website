@@ -8281,3 +8281,81 @@ section.studio-sp-guidance__section--urgent {
     grid-template-columns: 1fr;
   }
 }
+
+/* Daily Discovery period library */
+.studio-dd-library-fields {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.studio-dd-library-fields h2,
+.studio-dd-library-fields h3 {
+  margin: 0;
+}
+
+.studio-dd-library-fields .studio-dd-state-card,
+.studio-dd-library-dialog .studio-dd-library-fields {
+  gap: 0.85rem;
+}
+
+.studio-dd-library-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+
+.studio-dd-library-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.studio-dd-library-badges .studio-dd-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.studio-dd-library-problems {
+  padding-inline-start: 1.25rem;
+  margin-block: 0;
+}
+
+.studio-dd-library-home-card {
+  color: #1b4d43;
+  background: #eaf4ed;
+}
+
+.studio-dd-library-preview-cta {
+  justify-self: start;
+  padding: 0.5rem 0.85rem;
+  border-radius: 999px;
+  background: #1b4d43;
+  color: #fff;
+}
+
+.studio-dd-library-home-card,
+.studio-dd-library-preview-cta,
+.studio-dd-library-grid .studio-dd-preview__message {
+  overflow-wrap: anywhere;
+}
+
+.studio-dd-library-dialog {
+  margin: auto;
+  inline-size: min(calc(100% - 2rem), 34rem);
+  padding: 1.25rem;
+  border: 1px solid rgba(20, 28, 36, 0.15);
+  border-radius: 0.85rem;
+  background: #fff;
+  color: #192a27;
+}
+
+.studio-dd-library-dialog::backdrop {
+  background: rgba(20, 28, 36, 0.55);
+}
+
+.studio-form-page__secondary.studio-dd-library-danger {
+  color: #8f2d2d;
+  border-color: #c78c8c;
+}

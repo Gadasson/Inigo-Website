@@ -21,7 +21,7 @@ import {
   type BilingualCalendarDay,
   type LanguageContentStatus,
 } from '@/lib/studio/dailyDiscoveryEditor';
-import { DAILY_DISCOVERY_HREF, DAILY_DISCOVERY_SPECIAL_HREF } from '@/lib/studio/studioAreas';
+import DailyDiscoveryNav from './DailyDiscoveryNav';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
@@ -131,18 +131,7 @@ export default function DailyDiscoveryBoard({ embedded = false }: Props) {
 
   return (
     <section className={`studio-dd-board${embedded ? ' studio-dd-board--embedded' : ''}`}>
-      <nav className="studio-dd-nav" aria-label={t('areaNavLabel')}>
-        <Link
-          href={DAILY_DISCOVERY_HREF}
-          className="studio-dd-nav__link studio-dd-nav__link--active"
-          aria-current="page"
-        >
-          {t('navAnnual')}
-        </Link>
-        <Link href={DAILY_DISCOVERY_SPECIAL_HREF} className="studio-dd-nav__link">
-          {t('navSpecial')}
-        </Link>
-      </nav>
+      <DailyDiscoveryNav active="navAnnual" />
 
       <header className="studio-dd-page-header">
         <div className="studio-dd-page-header__copy">

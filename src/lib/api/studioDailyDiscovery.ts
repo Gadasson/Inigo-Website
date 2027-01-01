@@ -373,6 +373,7 @@ export function fetchDailyDiscoveryGuidedOptions(
     include_unplayable?: boolean;
   },
   token: string | null,
+  signal?: AbortSignal,
 ) {
   const query = new URLSearchParams({ language: params.language });
   if (params.q) query.set('q', params.q);
@@ -381,7 +382,7 @@ export function fetchDailyDiscoveryGuidedOptions(
   return withToken(token, (auth) =>
     studioFetch<{ language: string; limit: number; results: DailyDiscoveryGuidedOption[] }>(
       `${BASE}/guided-options/?${query}`,
-      { token: auth },
+      { token: auth, signal },
     ),
   );
 }
@@ -480,5 +481,153 @@ export function cancelDailyDiscoverySpecial(placementId: number, token: string |
       token: auth,
       body: {},
     }),
+  );
+}
+
+export const DISCOVERY_LIBRARY_FORMATS = ['educational', 'experiential', 'reflective'] as const;
+export const DISCOVERY_LIBRARY_PERIODS = ['morning', 'midday', 'evening', 'night'] as const;
+
+export type DiscoveryLibraryFormat = (typeof DISCOVERY_LIBRARY_FORMATS)[number];
+export type DiscoveryLibraryPeriod = (typeof DISCOVERY_LIBRARY_PERIODS)[number];
+export type DiscoveryLibraryOperation = 'publish' | 'restore' | 'deactivate' | 'withdraw';
+export type DiscoveryLibraryPublicationState = 'unpublished' | DiscoveryLibraryOperation;
+
+export type DiscoveryLibraryTarget =
+  | { kind: 'timer'; practice_type: DailyDiscoveryTimerPracticeType; duration_seconds: number }
+  | { kind: 'guided'; guided_session_id: string }
+  | { kind: 'gratitude' };
+
+export type DiscoveryLibraryTranslation = {
+  headline: string;
+  body: string;
+  action: { label: string; target: DiscoveryLibraryTarget } | null;
+};
+
+export type DiscoveryLibraryEntry = {
+  label: string;
+  category: string;
+  format: DiscoveryLibraryFormat | '';
+  eligible_periods: DiscoveryLibraryPeriod[];
+  editorial_reference: string;
+  translations: Record<DailyDiscoveryLanguage, DiscoveryLibraryTranslation>;
+};
+
+export type DiscoveryLibraryDetail = {
+  discovery_id: string;
+  external_id: string | null;
+  revision: number;
+  entry: DiscoveryLibraryEntry;
+  version_ids: Record<DailyDiscoveryLanguage, number | null>;
+  has_draft: boolean;
+  access: DailyDiscoveryPerms;
+};
+
+export type DiscoveryLibraryPreview = DiscoveryLibraryDetail & {
+  ready_to_publish: boolean;
+  problems: DailyDiscoveryProblem[];
+};
+
+export type DiscoveryLibraryPublication = {
+  publication_id: number;
+  kind: DiscoveryLibraryOperation;
+  effective_period_key: string | null;
+  actor_id: number | null;
+  created_at: string;
+  version_ids: DiscoveryLibraryDetail['version_ids'];
+  metadata: { reason?: string };
+};
+
+type DiscoveryLibraryPage<T> = {
+  page: number;
+  page_size: number;
+  next_page: number | null;
+  results: T[];
+};
+
+export type DiscoveryLibraryListing = DiscoveryLibraryPage<
+  Pick<DiscoveryLibraryDetail, 'discovery_id' | 'external_id' | 'revision'> &
+  Pick<DiscoveryLibraryEntry, 'label' | 'category' | 'format' | 'eligible_periods'> & {
+    publication: DiscoveryLibraryPublicationState;
+    translation_ready: Record<DailyDiscoveryLanguage, boolean>;
+  }
+> & { access: DailyDiscoveryPerms };
+
+export type DiscoveryLibraryFilters = {
+  search: string;
+  category: string;
+  content_format: DiscoveryLibraryFormat | '';
+  period: DiscoveryLibraryPeriod | '';
+  publication: 'unpublished' | 'published' | 'deactivate' | 'withdraw' | '';
+  translation_readiness: 'ready' | 'incomplete' | '';
+};
+
+export type DiscoveryLibraryHistory = DiscoveryLibraryPage<DiscoveryLibraryPublication>;
+
+export type DiscoveryLibraryChange =
+  | { kind: 'publish' | 'deactivate' }
+  | { kind: 'restore'; publication_id: number }
+  | { kind: 'withdraw'; reason: string };
+
+const LIBRARY = `${BASE}/library/`;
+const libraryEntryPath = (id: string) => `${LIBRARY}${encodeURIComponent(id)}/`;
+
+export function fetchDiscoveryLibrary(
+  page: number, filters: DiscoveryLibraryFilters, token: string | null, signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({ page: String(page) });
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value.trim()) query.set(key, value.trim());
+  });
+  return withToken(token, (auth) =>
+    studioFetch<DiscoveryLibraryListing>(`${LIBRARY}?${query}`, { token: auth, signal }),
+  );
+}
+
+export function createDiscoveryLibraryEntry(entry: DiscoveryLibraryEntry, token: string | null) {
+  return withToken(token, (auth) =>
+    studioFetch<DiscoveryLibraryDetail>(LIBRARY, { token: auth, method: 'POST', body: entry }),
+  );
+}
+
+export function fetchDiscoveryLibraryEntry(id: string, token: string | null, signal?: AbortSignal) {
+  return withToken(token, (auth) =>
+    studioFetch<DiscoveryLibraryDetail>(libraryEntryPath(id), { token: auth, signal }),
+  );
+}
+
+export function saveDiscoveryLibraryEntry(
+  id: string, expected_revision: number, entry: DiscoveryLibraryEntry, token: string | null,
+) {
+  return withToken(token, (auth) =>
+    studioFetch<DiscoveryLibraryDetail>(libraryEntryPath(id), {
+      token: auth, method: 'PUT', body: { expected_revision, entry },
+    }),
+  );
+}
+
+export function previewDiscoveryLibraryEntry(id: string, token: string | null, signal?: AbortSignal) {
+  return withToken(token, (auth) =>
+    studioFetch<DiscoveryLibraryPreview>(`${libraryEntryPath(id)}preview/`, { token: auth, signal }),
+  );
+}
+
+export function fetchDiscoveryLibraryHistory(
+  id: string, page: number, token: string | null, signal?: AbortSignal,
+) {
+  return withToken(token, (auth) =>
+    studioFetch<DiscoveryLibraryHistory>(`${libraryEntryPath(id)}history/?page=${page}`, {
+      token: auth, signal,
+    }),
+  );
+}
+
+export function changeDiscoveryLibraryPublication(
+  id: string, expected_revision: number, { kind, ...body }: DiscoveryLibraryChange, token: string | null,
+) {
+  return withToken(token, (auth) =>
+    studioFetch<{ publication: DiscoveryLibraryPublication; revision: number }>(
+      `${libraryEntryPath(id)}${kind}/`,
+      { token: auth, method: 'POST', body: { expected_revision, ...body } },
+    ),
   );
 }
