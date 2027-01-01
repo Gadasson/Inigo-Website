@@ -355,6 +355,8 @@ describe('offline restore readiness', () => {
   it('ships bilingual restore copy and queue discovery actions', () => {
     assert.equal(en.contentReview.restore.cta, 'Restore to the app');
     assert.equal(he.contentReview.restore.cta, 'החזרה לאפליקציה');
+    assert.equal(he.contentReview.publication.blockers.approval_stale, 'התרגול השתנה אחרי האישור. עברו על העדכונים ואשרו אותו מחדש לפני ההחזרה לאפליקציה.');
+    assert.equal(en.contentReview.publication.blockers.approval_stale, 'The practice changed after approval. Review the updates and approve it again before restoring it to the app.');
     assert.equal(en.contentReview.filterSearchPlaceholder, 'Search by title, instructor, or guide');
     assert.equal(he.contentReview.filterSearchPlaceholder, 'חיפוש לפי כותרת, מדריך או מדריכה');
     assert.equal(en.contentReview.lifecycle.approveAgain, 'Approve again');

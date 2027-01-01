@@ -2027,6 +2027,7 @@
         "previously_published_offline": "This session was previously published and is now offline.",
         "still_draft": "This session is still a draft.",
         "not_pending_publication": "This session is not currently pending publication.",
+        "approval_stale": "The practice changed after approval. Review the updates and approve it again before restoring it to the app.",
         "no_sub_categories": "Adding sub-categories is recommended for clearer discovery."
       },
       "errors": {
