@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
@@ -131,10 +132,10 @@ export default function StudioWorkspaceLayout({ children }: { children: React.Re
             >
               <StudioNavIcon name="menu" className="studio-nav__icon" />
             </button>
-            <div className="studio-shell__brand studio-workspace-layout__mobile-brand">
+            <Link href="/studio" prefetch={false} className="studio-shell__brand studio-workspace-layout__mobile-brand" aria-label={t('nav.studioHome')}>
               <span className="studio-shell__brand-name">Inigo</span>
               <span className="studio-shell__product">{t('shell.product')}</span>
-            </div>
+            </Link>
             <div className="studio-shell__lang">
               <StudioLanguageToggle />
             </div>

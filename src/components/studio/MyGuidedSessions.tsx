@@ -20,6 +20,11 @@ import {
   ownershipDisplayName,
   shouldShowOnBehalfLibraryFilters,
 } from '@/lib/studio/guidedSessionOnBehalf';
+import {
+  isCurrentGuidedSessionListResponse,
+  resolveGuidedSessionLibraryScope,
+  shouldShowGuidedSessionsForScope,
+} from '@/lib/studio/guidedSessionLibraryScope';
 import { parseStudioApiError } from '@/lib/studio/parseStudioApiError';
 import { formatSessionDate } from '@/lib/studio/formatSessionDate';
 import { studioSessionPhase } from '@/lib/studio/guidedSessionPhase';
@@ -96,13 +101,27 @@ export default function MyGuidedSessions({ active = true }: Props) {
     capabilities.guided_sessions,
     guidedSessionOnBehalf,
   );
-  const libraryScopes = libraryScopesForAccess({ canCreateForSelf });
+  const libraryScopes = useMemo(() => libraryScopesForAccess({ canCreateForSelf }), [canCreateForSelf]);
   const defaultLibraryScope = defaultLibraryScopeForAccess({ canCreateForSelf });
+  const scopeConfigKey = showOwnershipFilters ? `operator:${libraryScopes.join('|')}` : 'personal';
+  const [scopeSelection, setScopeSelection] = useState<{
+    configKey: string;
+    scope: GuidedSessionOnBehalfListScope;
+  } | null>(null);
+  const scopeResolved = !showOwnershipFilters || scopeSelection?.configKey === scopeConfigKey;
+  const ownershipScope =
+    showOwnershipFilters && scopeSelection?.configKey === scopeConfigKey
+      ? scopeSelection.scope
+      : showOwnershipFilters
+        ? defaultLibraryScope
+        : 'mine';
+  const activeScopeKey = `${user?.uid ?? 'signed-out'}:${showOwnershipFilters ? scopeConfigKey : 'personal'}:${ownershipScope}`;
+  const activeScopeKeyRef = useRef(activeScopeKey);
+  activeScopeKeyRef.current = activeScopeKey;
   const canLoadSessions =
     status.state === 'connected' &&
     shouldLoadGuidedSessionsWorkspace({ enabled, capabilities, guidedSessionOnBehalf });
-  const canLoadRef = useRef(canLoadSessions);
-  canLoadRef.current = canLoadSessions;
+  const requestIdRef = useRef(0);
   const locale = useLocale();
   const t = useTranslations('sessions');
   const tReview = useTranslations('contentReview');
@@ -115,15 +134,16 @@ export default function MyGuidedSessions({ active = true }: Props) {
     return t(STATUS_PHASE_KEYS[phase]);
   };
   const [sessions, setSessions] = useState<StudioGuidedSession[]>([]);
+  const [sessionsScopeKey, setSessionsScopeKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<GuidedSessionStatusFilter>('all');
   const [query, setQuery] = useState('');
-  const [ownershipScope, setOwnershipScope] =
-    useState<GuidedSessionOnBehalfListScope>(defaultLibraryScope);
-
   const loadSessions = useCallback(async () => {
-    if (!user || !canLoadRef.current) return;
+    if (!user || !canLoadSessions || !scopeResolved) return;
+
+    const requestId = ++requestIdRef.current;
+    const requestScopeKey = activeScopeKey;
 
     setLoading(true);
     setError(null);
@@ -139,15 +159,31 @@ export default function MyGuidedSessions({ active = true }: Props) {
             return bTime - aTime;
           })
         : await listGuidedSessions(token);
-      if (!canLoadRef.current) return;
+      if (!isCurrentGuidedSessionListResponse({
+        requestId,
+        latestRequestId: requestIdRef.current,
+        requestScopeKey,
+        activeScopeKey: activeScopeKeyRef.current,
+      })) return;
       setSessions(data);
+      setSessionsScopeKey(requestScopeKey);
     } catch (err) {
-      if (!canLoadRef.current) return;
+      if (!isCurrentGuidedSessionListResponse({
+        requestId,
+        latestRequestId: requestIdRef.current,
+        requestScopeKey,
+        activeScopeKey: activeScopeKeyRef.current,
+      })) return;
       setError(parseStudioApiError(err));
     } finally {
-      if (canLoadRef.current) setLoading(false);
+      if (isCurrentGuidedSessionListResponse({
+        requestId,
+        latestRequestId: requestIdRef.current,
+        requestScopeKey,
+        activeScopeKey: activeScopeKeyRef.current,
+      })) setLoading(false);
     }
-  }, [user, getIdToken, guidedSessionOnBehalf, ownershipScope, showOwnershipFilters]);
+  }, [user, canLoadSessions, scopeResolved, activeScopeKey, getIdToken, guidedSessionOnBehalf, ownershipScope, showOwnershipFilters]);
 
   useEffect(() => {
     if (canLoadSessions) return;
@@ -158,64 +194,69 @@ export default function MyGuidedSessions({ active = true }: Props) {
 
   useEffect(() => {
     if (!showOwnershipFilters) return;
-    const persisted = readPersistedLibraryScope();
-    if (persisted && libraryScopes.includes(persisted)) {
-      setOwnershipScope(persisted);
-      return;
-    }
-    if (!libraryScopes.includes(ownershipScope)) {
-      setOwnershipScope(defaultLibraryScope);
-    }
-    // Restore once when ownership filters become available.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showOwnershipFilters]);
+    setScopeSelection((current) => {
+      if (current?.configKey === scopeConfigKey && libraryScopes.includes(current.scope)) return current;
+      return {
+        configKey: scopeConfigKey,
+        scope: resolveGuidedSessionLibraryScope(readPersistedLibraryScope(), libraryScopes, defaultLibraryScope),
+      };
+    });
+  }, [defaultLibraryScope, libraryScopes, scopeConfigKey, showOwnershipFilters]);
 
   useEffect(() => {
-    if (!showOwnershipFilters) return;
-    if (!libraryScopes.includes(ownershipScope)) {
-      setOwnershipScope(defaultLibraryScope);
-    }
-  }, [defaultLibraryScope, libraryScopes, ownershipScope, showOwnershipFilters]);
-
-  useEffect(() => {
-    if (!active || !user || !canLoadSessions) return;
+    if (!active || !user || !canLoadSessions || !scopeResolved) return;
     void loadSessions();
-  }, [active, user, canLoadSessions, loadSessions]);
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [active, user, canLoadSessions, scopeResolved, loadSessions]);
 
   useEffect(() => {
-    if (!user || !canLoadSessions) return;
+    if (!active || !user || !canLoadSessions || !scopeResolved) return;
     const onLibraryChanged = () => {
       void loadSessions();
     };
     window.addEventListener(GUIDED_SESSION_LIBRARY_CHANGED_EVENT, onLibraryChanged);
     return () => window.removeEventListener(GUIDED_SESSION_LIBRARY_CHANGED_EVENT, onLibraryChanged);
-  }, [user, canLoadSessions, loadSessions]);
+  }, [active, user, canLoadSessions, scopeResolved, loadSessions]);
+
+  const showLoadedScope = shouldShowGuidedSessionsForScope(
+    sessionsScopeKey,
+    activeScopeKey,
+    scopeResolved,
+  );
+  const visibleSessions = useMemo(
+    () => (showLoadedScope ? sessions : []),
+    [sessions, showLoadedScope],
+  );
 
   const filteredSessions = useMemo(
     () =>
-      sessions.filter(
+      visibleSessions.filter(
         (session) =>
           matchesStatusFilter(session.status, filter) && matchesLibrarySearch(session, query),
       ),
-    [sessions, filter, query],
+    [visibleSessions, filter, query],
   );
 
   const filterCounts = useMemo(() => {
     const counts: Record<GuidedSessionStatusFilter, number> = {
-      all: sessions.length,
+      all: visibleSessions.length,
       draft: 0,
       published: 0,
       archived: 0,
     };
 
-    for (const session of sessions) {
+    for (const session of visibleSessions) {
       if (session.status === 'draft') counts.draft += 1;
       if (session.status === 'available') counts.published += 1;
       if (session.status === 'archived') counts.archived += 1;
     }
 
     return counts;
-  }, [sessions]);
+  }, [visibleSessions]);
+
+  const isLoading = loading || !scopeResolved;
 
   if (!canLoadSessions) return null;
 
@@ -224,7 +265,7 @@ export default function MyGuidedSessions({ active = true }: Props) {
       <h2 id="studio-library-heading" className="visually-hidden">
         Your guided sessions
       </h2>
-      {showOwnershipFilters ? (
+      {showOwnershipFilters && scopeResolved ? (
         <div className="studio-session-filters studio-on-behalf-library-filters" role="tablist" aria-label={t('ownershipFilterAria')}>
           {libraryScopes.map((scope) => {
             const isActive = ownershipScope === scope;
@@ -240,7 +281,10 @@ export default function MyGuidedSessions({ active = true }: Props) {
                   isActive ? ' studio-session-filters__btn--active' : ''
                 }`}
                 onClick={() => {
-                  setOwnershipScope(scope);
+                  requestIdRef.current += 1;
+                  setLoading(true);
+                  setError(null);
+                  setScopeSelection({ configKey: scopeConfigKey, scope });
                   persistLibraryScope(scope);
                 }}
               >
@@ -272,7 +316,7 @@ export default function MyGuidedSessions({ active = true }: Props) {
         }))}
       />
 
-      {loading ? (
+      {isLoading ? (
         <p className="studio-session-list__status" role="status">
           {t('loading')}
         </p>
@@ -284,9 +328,9 @@ export default function MyGuidedSessions({ active = true }: Props) {
         </p>
       ) : null}
 
-      {!loading && !error && filteredSessions.length === 0 ? (
+      {!isLoading && !error && filteredSessions.length === 0 ? (
         <div className="studio-session-list__empty">
-          {sessions.length === 0 ? (
+          {visibleSessions.length === 0 ? (
             <>
               <p className="studio-session-list__empty-title">{t('emptyTitle')}</p>
               <p className="studio-session-list__empty-text">
@@ -304,7 +348,7 @@ export default function MyGuidedSessions({ active = true }: Props) {
         </div>
       ) : null}
 
-      {!loading && !error && filteredSessions.length > 0 ? (
+      {!isLoading && !error && filteredSessions.length > 0 ? (
         <ul className="studio-session-list">
           {filteredSessions.map((session) => {
             const phase = studioSessionPhase(session);

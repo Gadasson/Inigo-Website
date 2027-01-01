@@ -86,11 +86,13 @@ export default function StudioSidebar({
   return (
     <div className={`studio-nav${collapsed ? ' studio-nav--collapsed' : ''}`}>
       <div className="studio-nav__brand">
-        <Image src="/images/heart_logo_last.svg" alt="" width={28} height={28} />
-        <span className="studio-nav__brand-text">
-          <span className="studio-nav__brand-name">Inigo</span>
-          <span className="studio-nav__brand-product">{t('shell.product')}</span>
-        </span>
+        <Link href="/studio" prefetch={false} className="studio-nav__brand-link" aria-label={t('nav.studioHome')} onClick={onNavigate}>
+          <Image src="/images/heart_logo_last.svg" alt="" width={28} height={28} />
+          <span className="studio-nav__brand-text">
+            <span className="studio-nav__brand-name">Inigo</span>
+            <span className="studio-nav__brand-product">{t('shell.product')}</span>
+          </span>
+        </Link>
         {showCollapseControl ? (
           <button
             type="button"
